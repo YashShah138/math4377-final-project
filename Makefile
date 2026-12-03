@@ -1,4 +1,4 @@
-PYTHON ?= python
+PYTHON ?= python3
 SEED   ?= 0
 
 .PHONY: all install test gradcheck baseline symmetry seeds sweeps report clean help
