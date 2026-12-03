@@ -95,7 +95,8 @@ This applies to logistic regression, whose decision boundary is a line, and to a
 ## 5. References
 
 - Roch, S. *Mathematical Methods in Data Science.*
+- SciPython, https://scipython.com/blog/a-shallow-neural-network-for-simple-nonlinear-classification/
 
 ## Author
 
-Yash Shah, Southern Methodist University (SMU). MATH4377 - Mathematics of Machine Learning, Fall 2026
+Yash Shah, Southern Methodist University (SMU)
