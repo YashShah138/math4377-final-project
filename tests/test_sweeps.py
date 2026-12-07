@@ -40,6 +40,14 @@ def test_wilson_interval_properties():
     wide = wilson_interval(5, 10)
     assert (narrow[1] - narrow[0]) < (wide[1] - wide[0])
 
+def test_wilson_interval_contains_p_at_edges():
+    # 100/100 used to give hi = 0.9999999999999999 < p, which broke errorbar
+    for n in range(1, 501):
+        for s in (0, n):
+            lo, hi = wilson_interval(s, n)
+            p = s / n
+            assert lo <= p <= hi
+
 def test_write_csv_round_trip(tmp_path):
     rows = [run_one(k=2, scale=0.5, lr=0.5, steps=50, seed=s) for s in range(3)]
     path = tmp_path / "out.csv"

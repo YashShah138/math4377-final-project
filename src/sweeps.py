@@ -72,7 +72,11 @@ def wilson_interval(successes, n, z=1.96):
     denom = 1.0 + z**2 / n
     center = (p + z**2 / (2 * n)) / denom
     half = z * np.sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / denom
-    return (max(0.0, center - half), min(1.0, center + half))
+    # At p = 0 or p = 1 the bound equals p exactly; set it directly so rounding
+    # cannot leave it a hair inside (e.g. 0.9999999999999999 for 100/100)
+    lo = 0.0 if successes == 0 else max(0.0, center - half)
+    hi = 1.0 if successes == n else min(1.0, center + half)
+    return (lo, hi)
 
 FIELDS = ["k", "scale", "lr", "steps", "seed", "final_train_loss", "val_acc",
           "test_acc", "solved", "steps_to_solve", "final_gap"]
