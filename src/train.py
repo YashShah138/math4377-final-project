@@ -32,6 +32,7 @@ def train(
     accuracy_fn=network_accuracy,
     X_val=None,
     y_val=None,
+    metrics=None,
 ):
     # Run full-batch gradient descent and return (final_params, history)
     params = {k: np.array(v, dtype=float) for k, v in params.items()}
@@ -39,8 +40,13 @@ def train(
     history = {"train_loss": [], "train_acc": []}
     if has_val:
         history.update(val_loss=[], val_acc=[])
+    metrics = metrics or {}
+    for name in metrics:
+        history[name] = []
 
     def record():
+        for name, fn in metrics.items():
+            history[name].append(fn(params))
         l, _ = loss_and_grad(params, X, y)
         history["train_loss"].append(l)
         history["train_acc"].append(accuracy_fn(params, X, y))
