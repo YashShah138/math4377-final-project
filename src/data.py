@@ -18,7 +18,7 @@ def make_xor_splits(
     n_val_per_corner = 25,
     n_test_per_corner = 50,
     sigma = 0.2,
-    seed = 5
+    seed = 0
 ):
     # Generate noisy XOR data and return a dict of (X, y) splits
     # Same seed returns same data
