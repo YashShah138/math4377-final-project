@@ -15,13 +15,21 @@ This project studies a one-hidden-layer neural network trained by deterministic 
 
 Because the data and the optimizer are fully deterministic, the initial weights are the only source of randomness in any run.
 
+### Main findings
+
+- **Identical initialization wastes the hidden layer.** Identical hidden units stay identical under gradient descent (proved by induction), so the network acts as one hidden unit with a straight decision boundary. It stalls at training loss 0.52 and 71.5% test accuracy, below the 75% ceiling for a line.
+- **A network solves XOR; a linear model cannot.** With random initialization a five-unit network reaches 97.5% test accuracy (the best achievable is about 98.8%). Logistic regression stays at chance (48.5%) and at the guessing loss $\ln 2$.
+- **Tiny perturbations break the symmetry, slowly.** The plateau lasts about 300 steps when the identical start is perturbed by $\varepsilon = 10^{-1}$ and over 11,000 steps at $\varepsilon = 10^{-12}$. Floating-point rounding acts as such a perturbation, so the symmetry proof is exact only in exact arithmetic.
+- **Width makes the outcome reliable.** Over 200 seeds per width, 60.5% of two-unit networks solve the task, 94.5% of three-unit networks, and 100% of five- and ten-unit networks.
+- **Initialization scale trades speed for reliability.** Larger initial weights shorten the plateau but lower the success rate (for $k = 3$: 100% of seeds at scale $\le 0.3$, 55% at scale 5).
+
 ## Contents
 
 1. [Quick start](#quick-start)
 2. [Repository layout](#repository-layout)
 3. [Mathematics](#mathematics)
 4. [Stages of development and how to run them](#stages-of-development-and-how-to-run-them)
-5. [Results so far](#results-so-far)
+5. [Results](#results)
 6. [Troubleshooting](#troubleshooting)
 7. [References](#references)
 
@@ -208,7 +216,7 @@ If every parameter is $0$, then $h = \tanh(0) = 0$, $p = \tfrac12$, and $w_2 = 0
 
 **5.4 Ceiling for one effective hidden unit**
 
-The boundary is a straight line, which can separate the four XOR corners into at most $3 + 1$: three corners classified correctly and one wrong. That gives accuracy at most $3/4 = 75$ on noiseless corners, slightly less with noise. Observed: 71.5% test accuracy for identical initialization (seed 0). The training loss plateaus at about $0.52$ instead of the guessing loss $\ln 2 \approx 0.693$.
+The boundary is a straight line, which can separate the four XOR corners into at most $3 + 1$: three corners classified correctly and one wrong. That gives accuracy at most $3/4 = 75\%$ on noiseless corners, slightly less with noise. Observed: 71.5% test accuracy for identical initialization (seed 0). The training loss plateaus at about $0.52$ instead of the guessing loss $\ln 2 \approx 0.693$.
 
 **5.5 Why logistic regression stalls at $\ln 2$**
 
@@ -328,7 +336,7 @@ Both scripts also print a summary table to the terminal.
 | Command | What it does | Approx. time |
 |---|---|---|
 | `make install` | Installs dependencies | |
-| `make test` | Runs all 53 tests | seconds |
+| `make test` | Runs all 54 tests | seconds |
 | `make gradcheck` | Experiment 01 | seconds |
 | `make baseline` | Experiment 02 | seconds |
 | `make symmetry` | Experiment 03 | 25 s |
@@ -339,13 +347,13 @@ Both scripts also print a summary table to the terminal.
 
 Change the seed for experiments 01 to 03 with `make symmetry SEED=3`.
 
-## Results so far
+## Results
 
-All numbers below are from seed 0. Figures are in `results/figures/`.
+Stages 2 to 4 use seed 0; Stage 5 uses 100 or 200 seeds per setting. Figures are in `results/figures/` and per-run results in `results/tables/`.
 
 ### Verification (Stage 2)
 
-At $\epsilon = 10^{-5}$ with $k = 5$, the analytic and numerical gradients agree to a relative error of $7.7 \times 10^{-11}$, with every parameter block between $2 \times 10^{-11}$ and $1.3 \times 10^{-10}$ (`gradcheck.png`). Per block: $W_1$ $8.4 \times 10^{-11}$, $b_1$ $7.1 \times 10^{-11}$, $w_2$ $1.3 \times 10^{-10}$, $b_2$ $2.3 \times 10^{-11}$.
+At $\epsilon = 10^{-5}$ with $k = 5$, the analytic and numerical gradients agree to a relative error of $7.25 \times 10^{-11}$ (`gradcheck.png`). Per block: $W_1$ $8.3 \times 10^{-11}$, $b_1$ $6.4 \times 10^{-11}$, $w_2$ $1.1 \times 10^{-10}$, $b_2$ $2.2 \times 10^{-11}$. The error against $\epsilon$ has the U-shape predicted by 5.6, with slope 2 on the right.
 
 ### Network vs logistic regression (Stage 3)
 
@@ -373,14 +381,56 @@ $k = 5$, learning rate 0.5, 20000 steps (`symmetry.png`):
 
 - Identical initialization stalls at loss 0.52 and about 71% accuracy, the ceiling for a straight-line boundary (5.4), as the proof predicts.
 - The smaller the perturbation $\epsilon$, the longer the plateau:
-  | $\epsilon$ | $10^{-1}$ | $10^{-2}$ | $10^{-3}$ | $10^{-4}$ | $10^{-6}$ | $10^{-8}$ | $10^{-10}$ | $10^{-12}$ |
-  |---|---|---|---|---|---|---|---|---|
-  | steps to leave plateau | 316 | 1,179 | 3,226 | 3,996 | 5,050 | 5,430 | 6,054 | 11,527 |
-- Even exactly identical initialization drifts: the gap between units grows from about $10^{-16}$ to $4 \times 10^{-4}$ over 20,000 steps, because rounding error is itself a perturbation. In some other runs (for example $k = 7$, seed 0, run for 40,000 steps) the identical network eventually escaped from rounding noise alone.
+  | $\epsilon$ | $10^{-1}$ | $10^{-2}$ | $10^{-3}$ | $10^{-4}$ | $10^{-5}$ | $10^{-6}$ | $10^{-7}$ | $10^{-8}$ | $10^{-9}$ | $10^{-10}$ | $10^{-11}$ | $10^{-12}$ |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | steps to leave plateau | 316 | 1,179 | 3,226 | 3,996 | 4,598 | 5,050 | 5,262 | 5,430 | 5,635 | 6,054 | 7,318 | 11,527 |
+- Even exactly identical initialization drifts: the gap between units grows from about $10^{-16}$ to $3.6 \times 10^{-4}$ over 20,000 steps, because rounding error is itself a perturbation. In some other runs (for example $k = 7$, seed 0, run for 40,000 steps) the identical network eventually escaped from rounding noise alone.
+- Every run that escapes ends with large gaps between units (the units specialize) and test accuracy at the level of the random start.
 
 ### Variability across initializations (Stage 5)
 
-Run `make seeds` and `make sweeps`, then record the results here from the terminal output or the CSV files in `results/tables/`.
+**Width.** 200 seeds per width, scale $\tau = 0.5$, learning rate 0.5, 5000 steps (`seed_sweep.png`, `boundaries.png`):
+
+| $k$ | solved | 95% CI | mean test acc | min test acc | mean test acc (solved only) |
+|---|---|---|---|---|---|
+| 2 | 60.5% | [53.6%, 67.0%] | 0.861 | 0.720 | 0.948 |
+| 3 | 94.5% | [90.4%, 96.9%] | 0.955 | 0.720 | 0.968 |
+| 5 | 100.0% | [98.1%, 100.0%] | 0.974 | 0.965 | 0.974 |
+| 10 | 100.0% | [98.1%, 100.0%] | 0.978 | 0.965 | 0.978 |
+
+- The intervals for $k = 2$ and $k = 3$ do not overlap, so that difference is not sampling noise. This sweep cannot separate $k = 5$ from $k = 10$.
+- The worst runs for $k = 2$ and $k = 3$ reach 0.720 test accuracy, the three-corner ceiling for a straight boundary (5.4).
+
+**Initialization scale.** 100 seeds per setting, learning rate 0.5, 5000 steps (`param_sweeps.png`). "Median steps" is over solved runs.
+
+| $\tau$ | $k=3$ solved [95% CI] | $k=3$ median steps | $k=5$ solved [95% CI] | $k=5$ median steps |
+|---|---|---|---|---|
+| 0.01 | 100% [96.3, 100] | 1506 | 100% [96.3, 100] | 1531 |
+| 0.03 | 100% [96.3, 100] | 1254 | 100% [96.3, 100] | 1200 |
+| 0.1 | 100% [96.3, 100] | 722 | 100% [96.3, 100] | 646 |
+| 0.3 | 100% [96.3, 100] | 245 | 100% [96.3, 100] | 182 |
+| 0.5 | 96% [90.2, 98.4] | 160 | 100% [96.3, 100] | 112 |
+| 1 | 83% [74.5, 89.1] | 94 | 100% [96.3, 100] | 59 |
+| 2 | 64% [54.2, 72.7] | 51 | 98% [93.0, 99.4] | 29 |
+| 5 | 55% [45.2, 64.4] | 47 | 88% [80.2, 93.0] | 23 |
+
+Larger initial weights leave the plateau faster but fail more often, and wider networks tolerate larger scales. Small weights start near the all-zero point, where gradients are small (5.3); large weights saturate $\tanh$, where $1 - h^2 \approx 0$ and units receive almost no gradient. Neither mechanism was tested directly.
+
+**Learning rate.** $k = 3$, $\tau = 0.5$, 100 seeds per setting:
+
+| $\eta$ | 0.01 | 0.03 | 0.1 | 0.3 | 0.5 | 1 | 2 | 5 |
+|---|---|---|---|---|---|---|---|---|
+| solved | 9% | 91% | 96% | 96% | 96% | 97% | 97% | 62% |
+| median steps | 4634 | 2578 | 788 | 264 | 160 | 81 | 42 | 36 |
+
+The success rate is flat for $\eta$ between 0.1 and 2 while the time to solve falls by a factor of about 19. At $\eta = 0.01$ the 5000-step budget is too short rather than the runs being stuck; at $\eta = 5$ the steps are too large and training becomes unstable.
+
+### Limitations
+
+- One small, synthetic, two-dimensional dataset, drawn once; the sweeps vary the initialization, not the data.
+- Full-batch gradient descent only. Minibatch noise would break the symmetry argument.
+- Factors are varied one at a time, so interactions between width, scale, and learning rate are not studied.
+- The failure probability as a function of width, the growth of the plateau length in $\epsilon$, and the saturation mechanism at large scales are observations, not theorems.
 
 ## Troubleshooting
 
@@ -391,8 +441,9 @@ Run `make seeds` and `make sweeps`, then record the results here from the termin
 
 ## References
 
-- Roch, S. *Mathematical Methods in Data Science*
-- SciPython, ++[https://scipython.com/blog/a-shallow-neural-network-for-simple-nonlinear-classification/](https://scipython.com/blog/a-shallow-neural-network-for-simple-nonlinear-classification/)++
+- Roch, S. *Mathematical Methods in Data Science*. Course textbook.
+- Wilson, E. B. Probable inference, the law of succession, and statistical inference. *Journal of the American Statistical Association*, 22(158):209–212, 1927.
+- SciPython, [A shallow neural network for simple nonlinear classification](https://scipython.com/blog/a-shallow-neural-network-for-simple-nonlinear-classification/)
 
 ## Author
 
