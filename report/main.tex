@@ -1,0 +1,447 @@
+\documentclass[10pt]{article}
+
+\usepackage[margin=0.95in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+% Figures are looked up in these folders (put the PNG files in any one of them).
+\graphicspath{{figures/}{results/figures/}{../results/figures/}}
+
+\setlength{\parskip}{3pt}
+\setlist{itemsep=1pt,topsep=2pt}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.9}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.8}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+\newtheorem{corollary}{Corollary}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\tr}{^{\top}}
+
+% ---- Edit these three lines ----
+\newcommand{\authorname}{Yash Shah}
+\newcommand{\coursename}{Mathematics of Machine Learning, Fall 2026}
+% \newcommand{\instructor}{Instructor: Mikhail Zaslavskiy}
+
+\title{Exploring Why Identical Networks Trained on the Same Data Produce Different Results}
+\author{\authorname\\ \small \coursename}
+\small \date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Why can identical neural networks, trained on the same data, produce different results? We study this question for a one-hidden-layer $\tanh$ network trained by deterministic full-batch gradient descent on noisy XOR, so that the initial weights are the only source of randomness. We derive the gradients by hand and verify them against central finite differences to a relative error of about $10^{-10}$. We prove by induction that if all hidden units start with identical parameters, they remain identical at every step, so the network behaves as a single hidden unit with a straight decision boundary and cannot solve XOR. Experiments agree with the theory: a randomly initialized network with five hidden units reaches 97.5\% test accuracy, while logistic regression stays at chance (48.5\%) and an identically initialized network stalls near 71\%. Perturbing the identical initialization by $\varepsilon$ breaks the symmetry only slowly, with the plateau lengthening from about 300 steps at $\varepsilon=10^{-1}$ to over 11,000 at $\varepsilon=10^{-12}$; floating-point rounding acts as such a perturbation, so the proof is exact only in exact arithmetic. Across 200 random seeds per width, 60.5\% of networks with two hidden units solve the task, compared with 94.5\% for three units and 100\% for five or ten. Larger initial weights shorten the plateau but lower the success rate (for three units, 100\% of seeds at scale at most $0.3$ versus 55\% at scale $5$). Initialization therefore decides both whether the hidden layer is used and which solution gradient descent finds, and wider networks are far less sensitive to it.
+\end{abstract}
+
+%------------------------------------------------------------------
+\section{Introduction}
+\label{sec:intro}
+
+Training a neural network is a non-convex optimization problem, and two runs of the same training procedure on the same data need not end in the same place. The question studied here is a sharp version of that observation: \emph{why can identical networks trained on the same data produce different results?} We remove every other source of randomness (data order, dropout, minibatch noise) by using a fixed dataset and deterministic full-batch gradient descent. What remains is the choice of the initial weights.
+
+We use the task of classifying noisy samples of XOR with a one-hidden-layer network. The answer we develop has three parts:
+\begin{enumerate}[label=(\roman*)]
+  \item \textbf{Identical weights cannot work.} If all hidden units start identically, they receive identical gradients at every step and stay identical (Theorem~\ref{thm:sym}). The network then has one effective hidden unit, whose decision boundary is a straight line, and no line separates XOR (Proposition~\ref{prop:xor}).
+  \item \textbf{Random weights break the symmetry, but not equally well.} Different random initializations end at different solutions. The probability of a bad outcome falls steeply with the number of hidden units and rises with the scale of the initial weights.
+  \item \textbf{There is a speed--reliability trade-off.} Small initial weights are reliable but slow to leave the starting plateau; large ones are fast but fail more often.
+\end{enumerate}
+
+Sections~\ref{sec:model}--\ref{sec:linear} contain the mathematics (gradients, the symmetry theorem, and the comparison with a linear model), Sections~\ref{sec:setup}--\ref{sec:results} the experiments, and Section~\ref{sec:disc} the interpretation and limits. All code is written from scratch in NumPy and available at \url{https://github.com/YashShah138/math4377-final-project}. We follow Roch~\cite{roch} for gradient descent and logistic regression.
+
+%------------------------------------------------------------------
+\section{Model and gradients}
+\label{sec:model}
+
+Let $x\in\R^2$ be an input with label $y\in\{0,1\}$, and let the network have $k$ hidden units:
+\begin{equation}
+  a = W_1 x + b_1,\qquad h=\tanh(a),\qquad z = w_2\tr h + b_2,\qquad p=\sigma(z)=\frac{1}{1+e^{-z}},
+  \label{eq:model}
+\end{equation}
+where $W_1\in\R^{k\times 2}$, $b_1\in\R^{k}$, $w_2\in\R^{k}$, $b_2\in\R$, and $\tanh$ is applied elementwise. The output $p$ is read as $P(y=1\mid x)$. Write $\theta=(W_1,b_1,w_2,b_2)$. The loss on one example is the cross-entropy
+\begin{equation}
+  L = -\bigl[y\log p+(1-y)\log(1-p)\bigr],
+  \label{eq:loss}
+\end{equation}
+and the training loss on $n$ examples $(x_i,y_i)$ is $\ell(\theta)=\frac1n\sum_{i=1}^n L_i$. Training is full-batch gradient descent, $\theta_{t+1}=\theta_t-\eta\nabla\ell(\theta_t)$, with learning rate $\eta>0$.
+
+\begin{proposition}[Gradients]
+\label{prop:grad}
+For one example, with $\odot$ denoting elementwise multiplication,
+\begin{align}
+  \frac{\partial L}{\partial z} &= p-y, \label{eq:dz}\\
+  \frac{\partial L}{\partial w_2} &= (p-y)\,h, \qquad \frac{\partial L}{\partial b_2} = p-y, \label{eq:out}\\
+  \delta := \frac{\partial L}{\partial a} &= (p-y)\; w_2\odot(1-h^{\odot 2}), \label{eq:delta}\\
+  \frac{\partial L}{\partial W_1} &= \delta\, x\tr, \qquad \frac{\partial L}{\partial b_1}=\delta. \label{eq:first}
+\end{align}
+\end{proposition}
+
+\begin{proof}
+By the chain rule, $\partial L/\partial z=(\partial L/\partial p)(\partial p/\partial z)$. Here $\partial L/\partial p=-y/p+(1-y)/(1-p)=(p-y)/\bigl(p(1-p)\bigr)$ and $\partial p/\partial z=p(1-p)$, so the factors cancel and we obtain \eqref{eq:dz}. Since $z=w_2\tr h+b_2$, the output-layer gradients \eqref{eq:out} follow, and $\partial L/\partial h=(p-y)\,w_2$. Because $h_j=\tanh(a_j)$ and $\tanh'(a)=1-\tanh^2(a)$, we get $\delta_j=(\partial L/\partial h_j)(1-h_j^2)$, which is \eqref{eq:delta}. Finally $a=W_1x+b_1$ gives \eqref{eq:first}.
+\end{proof}
+
+For a dataset, the gradient of $\ell$ is the average of the per-example gradients. Stacking inputs in $X\in\R^{n\times 2}$ and hidden activations in $H\in\R^{n\times k}$, and writing $dz=(p-y)/n\in\R^n$, we have $\partial\ell/\partial w_2=H\tr dz$, $\partial\ell/\partial b_2=\sum_i dz_i$, $\Delta=(dz\,w_2\tr)\odot(1-H^{\odot2})$, $\partial\ell/\partial W_1=\Delta\tr X$ and $\partial\ell/\partial b_1=\sum_i\Delta_{i,:}$. As a shape check, $\Delta\tr X$ is $(k\times n)(n\times 2)=k\times 2$, the shape of $W_1$.
+
+\emph{*Note: $\odot$ is the symbol used for element-wise multiplication}
+
+%------------------------------------------------------------------
+\section{Identical initialization keeps hidden units identical}
+\label{sec:sym}
+
+Call $\theta$ \emph{symmetric} if every row of $W_1$ equals some $r\tr$, every entry of $b_1$ equals some $c$, and every entry of $w_2$ equals some $v$. Define the \emph{symmetry gap}
+\[
+  \Gamma(\theta)=\max_{i}\max\Bigl(\|W_{1,i}-W_{1,1}\|_\infty,\ |b_{1,i}-b_{1,1}|,\ |w_{2,i}-w_{2,1}|\Bigr),
+\]
+so $\Gamma(\theta)=0$ exactly when $\theta$ is symmetric.
+
+\begin{theorem}[Symmetry is preserved]
+\label{thm:sym}
+Let $\theta_0$ be symmetric and let $\theta_{t+1}=\theta_t-\eta\nabla\ell(\theta_t)$ be deterministic full-batch gradient descent. Then $\theta_t$ is symmetric for every $t\ge0$.
+\end{theorem}
+
+\begin{proof}
+Induction on $t$. The case $t=0$ is the hypothesis. Assume $\theta_t$ is symmetric with parameters $r,c,v$, and fix an example $(x,y)$.
+\begin{enumerate}
+  \item Every unit has the same pre-activation $a_i=r\tr x+c$, hence the same activation $h_i=\tanh(r\tr x+c)=:g$. The output $p$ is therefore unaffected by which unit is which.
+  \item By \eqref{eq:out}, $\partial L/\partial w_{2,i}=(p-y)\,g$ is the same for every $i$.
+  \item By \eqref{eq:delta}, $\delta_i=(p-y)\,v\,(1-g^2)$ is the same for every $i$.
+  \item By \eqref{eq:first}, row $i$ of $\partial L/\partial W_1$ equals $\delta_i x\tr$ and $\partial L/\partial b_{1,i}=\delta_i$, so these are the same for every unit as well.
+\end{enumerate}
+Averaging over the examples preserves equality across units, so the full gradient is symmetric. A gradient step subtracts a symmetric vector from a symmetric $\theta_t$, so $\theta_{t+1}$ is symmetric.
+\end{proof}
+
+\begin{corollary}[One effective unit]
+\label{cor:one}
+If $\theta_t$ is symmetric, the network computes $z=(kv)\tanh(r\tr x+c)+b_2$, which is a network with a single hidden unit and output weight $kv$.
+\end{corollary}
+
+\begin{remark}[Assumptions]
+The proof uses two things: the update is deterministic, and it uses the full batch. Random initialization breaks symmetry at $t=0$; minibatch sampling or dropout would break it during training. This is why the project fixes the data and uses full-batch gradient descent.
+\end{remark}
+
+\begin{remark}[Floating point]
+Theorem~\ref{thm:sym} holds in exact arithmetic. In floating point each operation rounds with relative error about $10^{-16}$, which acts as a tiny perturbation of a symmetric $\theta_t$. If the symmetric set is unstable, such a perturbation grows. Section~\ref{sec:results} shows that this happens: the gap $\Gamma$ of an identically initialized network grows from rounding level to about $4\times10^{-4}$ in 20,000 steps.
+\end{remark}
+
+
+%------------------------------------------------------------------
+\section{Linear models and XOR}
+\label{sec:linear}
+
+XOR assigns the labels $(0,0)\mapsto0$, $(1,1)\mapsto0$, $(0,1)\mapsto1$, $(1,0)\mapsto1$.
+
+\begin{proposition}[No line separates XOR]
+\label{prop:xor}
+No classifier of the form $\mathbf 1\{w\tr x+b>0\}$ labels all four XOR corners correctly, but some such classifier labels three of them correctly.
+\end{proposition}
+
+\begin{proof}
+Suppose $w\tr x+b>0$ at both class-1 corners. The function $x\mapsto w\tr x+b$ is affine, so it is positive at their midpoint $(\tfrac12,\tfrac12)$. The two class-0 corners have the same midpoint, so $w\tr x+b\le0$ at both is impossible: an affine function that is non-positive at both would be non-positive at their midpoint. Hence at least one corner is misclassified. The threshold $x_1+x_2>\tfrac12$ misclassifies only $(1,1)$, so three correct labels are achievable.
+\end{proof}
+
+Proposition~\ref{prop:xor} applies to logistic regression, whose decision boundary is $\{w\tr x+b=0\}$. It also applies to a network with identical hidden units: by Corollary~\ref{cor:one}, $p=\sigma\bigl(\alpha\tanh(r\tr x+c)+b_2\bigr)$, and the boundary $\tanh(r\tr x+c)=-b_2/\alpha$ is a level set of $r\tr x$, a line. A symmetric network can therefore classify at most three of the four corners correctly, about $75\%$ accuracy on noiseless data. A network with at least two distinct hidden units has no such restriction and can separate XOR.
+
+The linear case also explains why logistic regression stalls rather than merely failing to be perfect. At $w=0$, $b=0$ we have $p=\tfrac12$ and
+\begin{equation}
+  \frac{\partial\ell}{\partial w}=\frac1n\sum_i\bigl(\tfrac12-y_i\bigr)x_i=\tfrac14(\mu_0-\mu_1),\qquad
+  \frac{\partial\ell}{\partial b}=\frac1n\sum_i\bigl(\tfrac12-y_i\bigr)=0,
+  \label{eq:lrgrad}
+\end{equation}
+for balanced classes with class means $\mu_0,\mu_1$. For XOR both class means are $(\tfrac12,\tfrac12)$, so the gradient is zero up to sampling noise. The logistic loss is convex, so in expectation this point is a global minimizer and its value is $\ln2\approx0.693$: no linear model can beat guessing on XOR.
+
+%------------------------------------------------------------------
+\section{Experimental setup}
+\label{sec:setup}
+
+\paragraph{Data.} Each XOR corner is sampled with isotropic Gaussian noise of standard deviation $\nu=0.2$. The split is stratified per corner: 50/25/50 points per corner, giving 200 training, 100 validation, and 200 test points. The dataset is generated once (data seed 0) and is identical in every run, so differences between runs come from the initialization alone. The best achievable accuracy follows from the noise: a point is misclassified only if noise moves a coordinate across $0.5$, a distance of $2.5\nu$, so the best accuracy is $(1-(1-\Phi(2.5)))^2=0.9876$, where $\Phi$ is the standard normal cdf. On 200 test points the standard error is about $0.008$, so differences between test accuracies below roughly $0.01$ are within sampling noise.
+
+\paragraph{Training.} All networks use $\tanh$ hidden units, the loss \eqref{eq:loss}, and full-batch gradient descent with $\eta=0.5$ for 5000 steps (20,000 in Section~\ref{sec:sym-exp}, to observe long plateaus). Random initialization draws every entry of $W_1$ and $w_2$ independently from $\mathcal N(0,\tau^2)$ with scale $\tau=0.5$ unless stated otherwise, and sets the biases to zero. Logistic regression is trained with the same loop and the same $\eta$ and number of steps, starting from zero.
+
+\paragraph{Choice of hyperparameters.} The baseline comparison and the symmetry experiment use $k=5$ and $\eta=0.5$. These were taken from a small exploratory grid ($k\in\{2,5,10\}$, $\eta\in\{0.1,0.5,1\}$) run on a single initialization, using validation accuracy only; several settings tied at perfect validation accuracy and we took a moderate one. The test set was used only for the reported numbers. Sections~\ref{sec:seeds} and~\ref{sec:param} then vary $k$, $\tau$ and $\eta$ explicitly.
+
+\paragraph{Solved runs.} A run is \emph{solved} if its final training loss is below $0.3$. This uses the training loss only. The threshold separates the two regimes we observe: a network with one effective hidden unit plateaus near $0.52$, while a network that has solved the task reaches about $0.01$--$0.05$. The plateau refers to the training loss before it first falls below $0.3$. Success rates are reported with 95\% Wilson score intervals (Appendix~\ref{app:wilson}).
+
+%------------------------------------------------------------------
+\section{Verification of the gradients}
+\label{sec:grad}
+
+We compare the analytic gradient of Proposition~\ref{prop:grad} with the central difference
+\[
+  \frac{\ell(\theta+\epsilon e_i)-\ell(\theta-\epsilon e_i)}{2\epsilon}
+\]
+for every parameter $\theta_i$. The truncation error is $O(\epsilon^2)$ and the floating-point round-off error is of order $u/\epsilon$, where $u\approx1.1\times10^{-16}$ is the unit round-off. The total error is therefore $E(\epsilon)\approx C_1\epsilon^2+C_2u/\epsilon$, which is minimized at $\epsilon^\ast\propto u^{1/3}\approx5\times10^{-6}$.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.75\textwidth]{gradcheck.png}
+  \caption{Relative error between analytic and central-difference gradients as a function of the step size $\epsilon$ ($k=5$, random initialization, seed 0). Coloured curves are individual parameter blocks, the black curve is the whole gradient, and the dashed line has slope 2. The U-shape reflects truncation error for large $\epsilon$ and round-off error for small $\epsilon$.}
+  \label{fig:gradcheck}
+\end{figure}
+
+\newpage
+
+Figure~\ref{fig:gradcheck} shows the expected U-shape, with slope 2 on the right and a minimum near $\epsilon=10^{-5}$. At $\epsilon=10^{-5}$ the relative error of the full gradient is $7.25\times10^{-11}$, with per-block errors of $8.3\times10^{-11}$ ($W_1$), $6.4\times10^{-11}$ ($b_1$), $1.1\times10^{-10}$ ($w_2$) and $2.2\times10^{-11}$ ($b_2$). To confirm that the check can fail, our test suite also breaks the gradients on purpose, by scaling one block by $1.1$ and by dropping the factor $1-h^2$ in \eqref{eq:delta}, and verifies that both errors are detected.
+
+%------------------------------------------------------------------
+\section{Results}
+\label{sec:results}
+
+\subsection{Network versus logistic regression}
+\label{sec:base}
+
+Table~\ref{tab:base} and Figure~\ref{fig:base} compare the five-unit network with logistic regression, trained identically. The network reaches 97.5\% test accuracy and a final training loss of $0.0145$; the best achievable accuracy is $0.9876$ with a standard error of $0.008$, so this is within the noise. Logistic regression ends at training loss $0.6927$, essentially the guessing value $\ln2=0.6931$, and at chance accuracy. This matches the analysis around \eqref{eq:lrgrad}: on the seed-0 training set the gradient at zero is $\tfrac14(\mu_0-\mu_1)=(0.0027,\,0.0077)$, which is tiny.
+
+\begin{table}[h]
+  \centering
+  \caption{Accuracy and final training loss for the network ($k=5$) and logistic regression (seed 0, $\eta=0.5$, 5000 steps).}
+  \label{tab:base}
+  \begin{tabular}{lcccc}
+    \toprule
+    & train acc. & val.\ acc. & test acc. & final train loss\\
+    \midrule
+    Network ($k=5$)      & 0.990 & 1.000 & 0.975 & 0.0145\\
+    Logistic regression  & 0.530 & 0.490 & 0.485 & 0.6927\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.9\textwidth]{baseline.png}
+  \caption{Network versus logistic regression on noisy XOR. Left: training (solid) and validation (dashed) loss; the dotted line is $\ln2$. Middle and right: decision regions of logistic regression and of the network, with test points. The linear boundary cannot separate the four clusters.}
+  \label{fig:base}
+\end{figure}
+
+\subsection{Identical, near-symmetric and random initialization}
+\label{sec:sym-exp}
+
+We train the same five-unit network from four starting points: identical units (Theorem~\ref{thm:sym}), random units, and identical units perturbed by Gaussian noise of size $\varepsilon\in\{10^{-3},10^{-8}\}$ on $W_1$ and $w_2$. Table~\ref{tab:sym} and Figure~\ref{fig:sym} show the outcome.
+
+\begin{table}[t]
+  \centering
+  \caption{Effect of initialization ($k=5$, $\eta=0.5$, 20,000 steps, seed 0). ``Exit step'' is the first step with training loss below $0.3$.}
+  \label{tab:sym}
+  \small
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{lccccc}
+    \toprule
+    Initialization & train loss & val.\ acc. & test acc. & final $\Gamma$ & exit step\\
+    \midrule
+    Identical                        & 0.520 & 0.700 & 0.715 & $3.6\times10^{-4}$ & never\\
+    Random                           & 0.010 & 1.000 & 0.975 & $1.1\times10^{1}$  & 108\\
+    Near-sym., $\varepsilon=10^{-3}$ & 0.011 & 0.980 & 0.980 & $8.6\times10^{0}$  & 3,226\\
+    Near-sym., $\varepsilon=10^{-8}$ & 0.016 & 0.970 & 0.975 & $1.9\times10^{1}$  & 5,430\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.64\textwidth]{symmetry.png}
+  \caption{Symmetry experiment. (A) Training loss for the four initializations. (B) Decision regions of the identically initialized network: a straight boundary. (C) Symmetry gap $\Gamma$ during training, on a log scale. (D) Number of steps until the training loss falls below $0.3$ as a function of the perturbation size $\varepsilon$.}
+  \label{fig:sym}
+\end{figure}
+
+The identically initialized network behaves as Corollary~\ref{cor:one} predicts. Its loss stalls at $0.52$, below the guessing value because one effective unit can still classify three corners, and its test accuracy is $71.5\%$, below the $75\%$ ceiling for a line. The gap $\Gamma$ stays at rounding level for thousands of steps (panel C) and has grown only to $3.6\times10^{-4}$ after 20,000 steps, so the units are still essentially identical and the network never leaves the plateau.
+
+\newpage Perturbing the start by even a tiny amount allows the network to escape, but the smaller the perturbation, the longer it waits. Table~\ref{tab:eps} (Appendix~\ref{app:tables}) lists the number of steps to leave the plateau for twelve values of $\varepsilon$: it increases monotonically from 316 steps at $\varepsilon=10^{-1}$ to 11,527 at $\varepsilon=10^{-12}$, and rises sharply for the smallest values. We do not derive this growth law. The identical start corresponds to an effective perturbation of about $10^{-16}$ (rounding), which would give a still longer plateau than the 11,527 steps at $10^{-12}$, consistent with it not escaping within 20,000 steps. All runs that escape end with large gaps $\Gamma$ between units (panel C and Table~\ref{tab:sym}), meaning the units have specialized, and with test accuracy at the level of the random start. Hence the symmetric point is unstable, and Theorem~\ref{thm:sym} should be read as a statement about exact arithmetic.
+
+
+\subsection{Variability across random seeds}
+\label{sec:seeds}
+
+Random initialization breaks the symmetry, but different seeds can still end in different places. We train networks that differ only in the seed, 200 seeds for each width $k\in\{2,3,5,10\}$ at $\tau=0.5$, $\eta=0.5$ and 5000 steps. Table~\ref{tab:width} and Figure~\ref{fig:seeds} give the results.
+
+\begin{table}[t]
+  \centering
+  \caption{Outcome over 200 random initializations for each width ($\tau=0.5$, $\eta=0.5$, 5000 steps). The last column averages test accuracy over solved runs only.}
+  \label{tab:width}
+  \begin{tabular}{rcccccc}
+    \toprule
+    $k$ & solved & 95\% CI & mean test acc. & min test acc. & mean (solved only)\\
+    \midrule
+    2  & 60.5\%  & [53.6\%, 67.0\%]  & 0.861 & 0.720 & 0.948\\
+    3  & 94.5\%  & [90.4\%, 96.9\%]  & 0.955 & 0.720 & 0.968\\
+    5  & 100.0\% & [98.1\%, 100.0\%] & 0.974 & 0.965 & 0.974\\
+    10 & 100.0\% & [98.1\%, 100.0\%] & 0.978 & 0.965 & 0.978\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.65\textwidth]{seed_sweep.png}
+  \caption{Variability across 200 random initializations. Top: histograms of test accuracy for each width, split into solved (blue) and not solved (red) runs. Bottom: fraction of solved runs with 95\% Wilson intervals.}
+  \label{fig:seeds}
+\end{figure}
+
+The success rate rises steeply with width: 39.5\% of two-unit runs fail, 5.5\% of three-unit runs, and none of the 200 runs with five or ten units. The intervals for $k=2$ and $k=3$ do not overlap, so this difference is not sampling noise; the intervals for $k=5$ and $k=10$ are identical, so this sweep cannot separate them. The lowest test accuracy over all runs is $0.720$ for both $k=2$ and $k=3$, which matches the three-corners ceiling of Proposition~\ref{prop:xor}. Even runs that solve the task are slightly worse for narrow networks: mean test accuracy over solved runs is $0.948$ for $k=2$ against $0.968$, $0.974$ and $0.978$ for wider networks. Figure~\ref{fig:bound} shows decision boundaries for one failed and one successful two-unit run, next to the logistic-regression line.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.72\textwidth]{boundaries.png}
+  \caption{Decision boundaries on the test set. Left: logistic regression. Middle: a two-unit network from an initialization that failed. Right: a two-unit network from an initialization that solved the task. The two networks differ only in the random seed.}
+  \label{fig:bound}
+\end{figure}
+
+\subsection{Initialization scale and learning rate}
+\label{sec:param}
+
+We vary one factor at a time, with 100 seeds per setting. Figure~\ref{fig:param} reports the success rate and the median number of steps needed by the solved runs; the full numbers, with confidence intervals, are in Tables~\ref{tab:scale} and~\ref{tab:lr} (Appendix~\ref{app:tables}).
+
+
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.6\textwidth]{param_sweeps.png}
+  \caption{Effect of initialization scale and learning rate over 100 seeds per setting. (A) Success rate versus initialization scale for $k=3$ and $k=5$. (B) Median steps to solve versus initialization scale. (C) Success rate versus learning rate ($k=3$). (D) Median steps to solve versus learning rate. Error bars are 95\% Wilson intervals.}
+  \label{fig:param}
+\end{figure}
+
+\paragraph{Initialization scale.} Larger initial weights make solved runs leave the plateau faster, from about 1500 steps at $\tau=0.01$ to under 50 at $\tau=5$, but make failure more likely: for $k=3$ the success rate falls from 100\% (for $\tau\le0.3$) to 55\% at $\tau=5$, and for $k=5$ from 100\% (for $\tau\le1$) to 88\%. Wider networks tolerate larger scales. Two mechanisms are plausible, though we did not test either directly. For small $\tau$ the start is close to the all-zero point, where the gradient of $W_1$ is proportional to $w_2$ and the gradient of $w_2$ to $h\approx0$ by \eqref{eq:out} and \eqref{eq:delta} (at exactly zero, both vanish), so both are small and escape is slow. For large $\tau$ many hidden units start with $|a|\gg1$, where $1-h^2\approx0$ in \eqref{eq:delta}, so those units receive almost no gradient and can remain stuck.
+
+\paragraph{Learning rate.} For $k=3$ the success rate is flat at about 96--97\% for $\eta$ between $0.1$ and $2$, while the number of steps falls by a factor of about 19 over that range. At $\eta=0.01$ only 9\% of runs are solved, but those that are took a median of 4634 of the 5000 steps, so we read this as the step budget being too short, not as genuine failure. At $\eta=5$ the success rate drops to 62\%, which we attribute to instability from overly large steps.
+
+%------------------------------------------------------------------
+\newpage
+\section{Discussion and limitations}
+\label{sec:disc}
+
+The results answer the central question at three levels. At the extreme, identical initialization provably wastes the hidden layer (Theorem~\ref{thm:sym}), and experiments confirm it down to the predicted accuracy ceiling. Away from the extreme, random initialization is necessary to break the symmetry, and a symmetric start with a tiny perturbation still stalls for a time that grows quickly as the perturbation shrinks. Finally, among random initializations, the chance of ending in a bad solution depends on width and on the scale of the initial weights: it is large for two hidden units, small for three and undetectable for five or more at moderate scale. Initial scale and learning rate also trade speed against reliability.
+
+\paragraph{Limitations.}
+\begin{itemize}
+  \item The dataset is small, synthetic and two-dimensional, and we used a single draw of it, so the sweeps vary the initialization but not the data. Quantitative results may not transfer to larger networks or real data.
+  \item We use full-batch gradient descent only; minibatch noise breaks the symmetry argument. Theorem~\ref{thm:sym} is exact only in exact arithmetic and holds in floating point up to a finite horizon.
+  \item The sweeps vary one factor at a time, so interactions between width, scale and learning rate are not studied. A run that is not solved within 5000 steps may be slow rather than stuck (as for $\eta=0.01$). Baseline hyperparameters were selected using a single initialization.
+  \item We do not derive the failure probability as a function of width, the growth law of the escape time in $\varepsilon$, or the saturation mechanism proposed for large scales; these are observations, not theorems.
+\end{itemize}
+
+\section{Conclusion}
+
+Identical networks trained on identical data differ because their initial weights differ, and the initial weights matter in two ways. If they are identical across hidden units, a symmetry that gradient descent preserves forever (in exact arithmetic) reduces the network to one hidden unit, which cannot solve XOR. If they are random, the symmetry is broken, but the chance that gradient descent finds a good solution still depends on the width of the network and the scale of the initial weights. In our experiments, five hidden units and a moderate initial scale made the outcome reliable.
+
+%------------------------------------------------------------------
+\newpage
+\begin{thebibliography}{9}
+\bibitem{roch} S.~Roch. \emph{Mathematical Methods in Data Science}. Course textbook.
+\bibitem{wilson} E.~B.~Wilson. Probable inference, the law of succession, and statistical inference. \emph{Journal of the American Statistical Association}, 22(158):209--212, 1927.
+\bibitem{SciPython} SciPython, \href{https://scipython.com/blog/a-shallow-neural-network-for-simple-nonlinear-classification/}{https://scipython.com/blog/a-shallow-neural-network-for-simple-nonlinear-classification/}
+\end{thebibliography}
+
+%------------------------------------------------------------------
+\newpage
+\appendix
+\section*{Appendix}
+
+\section{Reproducing the results}
+\label{app:repro}
+
+All commands are run from the repository root with Python 3.10 or newer; dependencies are listed in \texttt{requirements.txt}.
+\begin{verbatim}
+python -m venv .venv
+source .venv/bin/activate
+make install
+make test        # 54 tests
+make gradcheck   # Figure 1
+make baseline    # Figure 2, Table 1
+make symmetry    # Figure 3, Tables 2 and 4
+make seeds       # Figures 4-5, Table 3 (about 2 min)
+make sweeps      # Figure 6, Tables 5-6 (about 5 min)
+\end{verbatim}
+{\sloppy \texttt{make all} runs the tests and then all experiments. \\ Per-run results are written to \texttt{results/tables/seed\_sweep.csv} and \texttt{results/tables/param\_sweeps.csv}. Every experiment uses explicit seeds, so repeated runs give identical output. \\ \\ As stated in the introduction, all the code as well as this paper, will be in the GitHub repository at \href{https://github.com/YashShah138/math4377-final-project}{https://github.com/YashShah138/math4377-final-project}.}
+
+\newpage
+\section{Supplementary tables}
+\label{app:tables}
+
+\begin{table}[h]
+  \centering
+  \caption{Steps until the training loss falls below $0.3$ for near-symmetric initializations of size $\varepsilon$ ($k=5$, $\eta=0.5$).}
+  \label{tab:eps}
+  \small
+  \begin{tabular}{lcccccc}
+    \toprule
+    $\varepsilon$ & $10^{-1}$ & $10^{-2}$ & $10^{-3}$ & $10^{-4}$ & $10^{-5}$ & $10^{-6}$\\
+    steps & 316 & 1,179 & 3,226 & 3,996 & 4,598 & 5,050\\
+    \midrule
+    $\varepsilon$ & $10^{-7}$ & $10^{-8}$ & $10^{-9}$ & $10^{-10}$ & $10^{-11}$ & $10^{-12}$\\
+    steps & 5,262 & 5,430 & 5,635 & 6,054 & 7,318 & 11,527\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[h]
+  \centering
+  \caption{Effect of the initialization scale $\tau$ ($\eta=0.5$, 5000 steps, 100 seeds per setting). Success rate with 95\% Wilson interval, and median steps to solve among solved runs.}
+  \label{tab:scale}
+  \small
+  \begin{tabular}{r cc cc}
+    \toprule
+    & \multicolumn{2}{c}{$k=3$} & \multicolumn{2}{c}{$k=5$}\\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}
+    $\tau$ & solved [95\% CI] & median steps & solved [95\% CI] & median steps\\
+    \midrule
+    0.01 & 100\% [96.3, 100] & 1506 & 100\% [96.3, 100] & 1531\\
+    0.03 & 100\% [96.3, 100] & 1254 & 100\% [96.3, 100] & 1200\\
+    0.1  & 100\% [96.3, 100] & 722  & 100\% [96.3, 100] & 646\\
+    0.3  & 100\% [96.3, 100] & 245  & 100\% [96.3, 100] & 182\\
+    0.5  & 96\% [90.2, 98.4] & 160  & 100\% [96.3, 100] & 112\\
+    1    & 83\% [74.5, 89.1] & 94   & 100\% [96.3, 100] & 59\\
+    2    & 64\% [54.2, 72.7] & 51   & 98\% [93.0, 99.4] & 29\\
+    5    & 55\% [45.2, 64.4] & 47   & 88\% [80.2, 93.0] & 23\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[h]
+  \centering
+  \caption{Effect of the learning rate $\eta$ ($k=3$, $\tau=0.5$, 5000 steps, 100 seeds per setting).}
+  \label{tab:lr}
+  \small
+  \begin{tabular}{r cc}
+    \toprule
+    $\eta$ & solved [95\% CI] & median steps\\
+    \midrule
+    0.01 & 9\% [4.8, 16.2]   & 4634\\
+    0.03 & 91\% [83.8, 95.2] & 2578\\
+    0.1  & 96\% [90.2, 98.4] & 788\\
+    0.3  & 96\% [90.2, 98.4] & 264\\
+    0.5  & 96\% [90.2, 98.4] & 160\\
+    1    & 97\% [91.5, 99.0] & 81\\
+    2    & 97\% [91.5, 99.0] & 42\\
+    5    & 62\% [52.2, 70.9] & 36\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\newpage
+\section{Additional calculations}
+
+\paragraph{Numerically stable loss.}
+Using $\log\sigma(z)=-\log(1+e^{-z})$, $\log(1-\sigma(z))=-\log(1+e^{z})$ and $\log(1+e^{-z})=\log(1+e^{z})-z$,
+\[
+  L=y\log(1+e^{-z})+(1-y)\log(1+e^{z})=\log(1+e^{z})-yz,
+\]
+which is evaluated as \texttt{logaddexp(0, z) - y z} without overflow.
+
+\paragraph{Wilson interval.}
+\label{app:wilson}
+For $s$ solved runs out of $n$, with $\hat p=s/n$ and $z=1.96$, the 95\% Wilson score interval~\cite{wilson} is
+\[
+  \frac{\hat p+\frac{z^2}{2n}\ \pm\ z\sqrt{\frac{\hat p(1-\hat p)}{n}+\frac{z^2}{4n^2}}}{1+\frac{z^2}{n}} .
+\]
+Unlike the normal approximation it stays inside $[0,1]$ and is not degenerate when $s=0$ or $s=n$.
+
+\end{document}
