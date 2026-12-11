@@ -308,14 +308,14 @@ make symmetry    # about 25 seconds; writes results/figures/symmetry.png
 
 ### Stage 5: Variability across initializations
 
-`src/sweeps.py` trains many networks that differ only in their random seed. A run counts as **solved** when its final *training* loss is below 0.3, so the test set plays no part in the definition. Success rates come with 95% Wilson confidence intervals (5.8).
+`src/sweeps.py` trains many networks that differ only in their random seed. Experiment 04 does this twice over the same seeds and settings: once with random initialization and once with identical initialization (`--inits random identical`, the default), where the seed only picks the shared starting row $r$ and output weight $v$. A run counts as **solved** when its final *training* loss is below 0.3, so the test set plays no part in the definition. Success rates come with 95% Wilson confidence intervals (5.8).
 
 ```bash
-make seeds    # experiment 04: 200 seeds x widths {2, 3, 5, 10}
+make seeds    # experiment 04: 200 seeds x widths {2, 3, 5, 10}, random and identical init
 make sweeps    # experiment 05: init scale and learning rate, 100 seeds each
 ```
 
-Through `make` both run on one CPU core and take roughly 2 minutes and 5 minutes. To use two cores or change the settings, run the scripts directly:
+Through `make` both run on one CPU core and take roughly 4 minutes and 5 minutes. To use two cores or change the settings, run the scripts directly:
 
 ```bash
 PYTHONPATH=. python experiments/04_seed_sweep.py --seeds 200 --workers 2
@@ -326,7 +326,7 @@ For a quick trial, add `--seeds 20`.
 
 | Experiment | Writes |
 |---|---|
-| 04 | `results/tables/seed_sweep.csv`, `results/figures/seed_sweep.png`, `results/figures/boundaries.png` |
+| 04 | `results/tables/seed_sweep.csv` (both inits, `init` column), `results/figures/seed_sweep.png`, `results/figures/boundaries.png` (random init only), `results/figures/identical_vs_random.png` |
 | 05 | `results/tables/param_sweeps.csv`, `results/figures/param_sweeps.png` |
 
 Both scripts also print a summary table to the terminal.
@@ -336,13 +336,13 @@ Both scripts also print a summary table to the terminal.
 | Command | What it does | Approx. time |
 |---|---|---|
 | `make install` | Installs dependencies | |
-| `make test` | Runs all 54 tests | seconds |
+| `make test` | Runs all 57 tests | seconds |
 | `make gradcheck` | Experiment 01 | seconds |
 | `make baseline` | Experiment 02 | seconds |
 | `make symmetry` | Experiment 03 | 25 s |
-| `make seeds` | Experiment 04 | about 2 min |
+| `make seeds` | Experiment 04 | about 4 min |
 | `make sweeps` | Experiment 05 | about 5 min |
-| `make all` | Tests, then experiments 01 to 05 | about 8 to 10 min |
+| `make all` | Tests, then experiments 01 to 05 | about 10 to 12 min |
 | `make clean` | Deletes generated figures, tables, and caches | |
 
 Change the seed for experiments 01 to 03 with `make symmetry SEED=3`.
@@ -400,6 +400,19 @@ $k = 5$, learning rate 0.5, 20000 steps (`symmetry.png`):
 
 - The intervals for $k = 2$ and $k = 3$ do not overlap, so that difference is not sampling noise. This sweep cannot separate $k = 5$ from $k = 10$.
 - The worst runs for $k = 2$ and $k = 3$ reach 0.720 test accuracy, the three-corner ceiling for a straight boundary (5.4).
+
+**Identical vs random initialization.** Same 200 seeds, widths, and settings, but every hidden unit starts with the same parameters (`identical_vs_random.png`):
+
+| $k$ | solved | 95% CI | mean test acc | min test acc | max test acc | mean final train loss | median final gap |
+|---|---|---|---|---|---|---|---|
+| 2 | 0.0% | [0.0%, 1.9%] | 0.720 | 0.480 | 0.740 | 0.520 | 0 |
+| 3 | 0.0% | [0.0%, 1.9%] | 0.704 | 0.470 | 0.740 | 0.533 | 0 |
+| 5 | 0.0% | [0.0%, 1.9%] | 0.673 | 0.470 | 0.740 | 0.561 | $1.8 \times 10^{-11}$ |
+| 10 | 0.0% | [0.0%, 1.9%] | 0.648 | 0.465 | 0.740 | 0.582 | 0 |
+
+- No identical run solves XOR at any width (0 of 800), and no test accuracy exceeds 0.740, the straight-line ceiling (5.4). Random initialization solves 60.5% to 100% of the same seeds.
+- The losses fall into two groups. Most runs sit on the one-unit plateau near 0.52 with test accuracy 0.70 to 0.74 (195, 180, 143, 128 runs for $k = 2, 3, 5, 10$). The rest have not yet left the starting saddle near $\ln 2 \approx 0.693$ after 5000 steps and score about 0.47 to 0.62 (5, 18, 47, 67 runs at loss above 0.65). This second group grows with width, which is why the mean loss rises with $k$.
+- In 4 runs, all at $k = 5$, rounding noise pulled the units measurably apart (final gap above $10^{-6}$): seeds 17, 94, 133, 159, with gaps from $2.2 \times 10^{-6}$ to $9.1 \times 10^{-2}$. None of them solved the task: final losses 0.508 to 0.692.
 
 **Initialization scale.** 100 seeds per setting, learning rate 0.5, 5000 steps (`param_sweeps.png`). "Median steps" is over solved runs.
 

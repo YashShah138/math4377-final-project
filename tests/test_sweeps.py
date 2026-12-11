@@ -57,3 +57,24 @@ def test_write_csv_round_trip(tmp_path):
     assert [list(r) for r in read][0] == FIELDS
     assert len(read) == 3
     assert np.isclose(float(read[1]["test_acc"]), rows[1]["test_acc"])
+def test_identical_init_stays_symmetric_and_does_not_solve():
+    r = run_one(k=4, scale=0.5, lr=0.5, steps=200, seed=0, init="identical")
+    assert r["init"] == "identical"
+    assert r["final_gap"] < 1e-6
+    assert not r["solved"]
+
+def test_default_init_is_random():
+    r = run_one(k=3, scale=0.5, lr=0.5, steps=50, seed=0)
+    assert r["init"] == "random"
+    assert r == run_one(k=3, scale=0.5, lr=0.5, steps=50, seed=0, init="random")
+    assert r["final_gap"] > 1e-3
+
+def test_write_csv_includes_init_column(tmp_path):
+    rows = [run_one(k=2, scale=0.5, lr=0.5, steps=50, seed=0, init=i)
+            for i in ("random", "identical")]
+    path = tmp_path / "out.csv"
+    write_csv(path, rows)
+    with open(path) as f:
+        read = list(csv.DictReader(f))
+    assert FIELDS[0] == "init"
+    assert [r["init"] for r in read] == ["random", "identical"]

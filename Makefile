@@ -10,7 +10,7 @@ help:
 	@echo "  gradcheck  experiment 01: finite-difference check (error vs epsilon)"
 	@echo "  baseline   experiment 02: network vs logistic regression on XOR"
 	@echo "  symmetry   experiment 03: identical vs random initialization"
-	@echo "  seeds      experiment 04: accuracy distribution over many seeds"
+	@echo "  seeds      experiment 04: many seeds, random and identical init (~4 min)"
 	@echo "  sweeps     experiment 05: init scale, width, learning rate"
 	@echo "  all        run every experiment and regenerate results/"
 	@echo "  report     build report/main.pdf"

@@ -14,18 +14,23 @@ import csv
 import numpy as np
 from concurrent.futures import ProcessPoolExecutor
 from src.data import make_xor_splits
-from src.inits import random_init, symmetry_gap
+from src.inits import identical_init, random_init, symmetry_gap
 from src.model import accuracy
 from src.train import network_loss_and_grad
 
 SOLVED_LOSS = 0.3
 
-def run_one(k, scale, lr, steps, seed, data_seed=0, return_params=False):
-    # Train one network from the random init given by `seed`
+# Initializations a sweep can use. For "identical" the seed only changes the
+# shared row r and shared output weight v that every hidden unit starts with.
+INITS = {"random": random_init, "identical": identical_init}
+
+def run_one(k, scale, lr, steps, seed, data_seed=0, return_params=False,
+            init="random"):
+    # Train one network from the initialization `init` drawn with `seed`
     splits = make_xor_splits(seed=data_seed)
     (X, y), (Xv, yv), (Xte, yte) = splits["train"], splits["val"], splits["test"]
 
-    params = random_init(k, np.random.default_rng(seed), scale)
+    params = INITS[init](k, np.random.default_rng(seed), scale)
     steps_to_solve = None
     for t in range(steps):
         l, grads = network_loss_and_grad(params, X, y)
@@ -36,6 +41,7 @@ def run_one(k, scale, lr, steps, seed, data_seed=0, return_params=False):
     final_loss, _ = network_loss_and_grad(params, X, y)
 
     result = {
+        "init": init,
         "k": k,
         "scale": scale,
         "lr": lr,
@@ -78,7 +84,7 @@ def wilson_interval(successes, n, z=1.96):
     hi = 1.0 if successes == n else min(1.0, center + half)
     return (lo, hi)
 
-FIELDS = ["k", "scale", "lr", "steps", "seed", "final_train_loss", "val_acc",
+FIELDS = ["init", "k", "scale", "lr", "steps", "seed", "final_train_loss", "val_acc",
           "test_acc", "solved", "steps_to_solve", "final_gap"]
 
 def write_csv(path, rows):
