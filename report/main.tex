@@ -13,6 +13,7 @@
 \graphicspath{{figures/}{results/figures/}{../results/figures/}}
 
 \setlength{\parskip}{3pt}
+\setlength{\emergencystretch}{2em}
 \setlist{itemsep=1pt,topsep=2pt}
 \renewcommand{\topfraction}{0.9}
 \renewcommand{\bottomfraction}{0.9}
@@ -23,6 +24,7 @@
 \newtheorem{theorem}{Theorem}
 \newtheorem{proposition}{Proposition}
 \newtheorem{corollary}{Corollary}
+\newtheorem{lemma}{Lemma}
 \theoremstyle{remark}
 \newtheorem{remark}{Remark}
 
@@ -42,7 +44,7 @@
 \maketitle
 
 \begin{abstract}
-Why can identical neural networks, trained on the same data, produce different results? We study this question for a one-hidden-layer $\tanh$ network trained by deterministic full-batch gradient descent on noisy XOR, so that the initial weights are the only source of randomness. We derive the gradients by hand and verify them against central finite differences to a relative error of about $10^{-10}$. We prove by induction that if all hidden units start with identical parameters, they remain identical at every step, so the network behaves as a single hidden unit with a straight decision boundary and cannot solve XOR. Experiments agree with the theory: a randomly initialized network with five hidden units reaches 97.5\% test accuracy, while logistic regression stays at chance (48.5\%) and an identically initialized network stalls near 71\%. Perturbing the identical initialization by $\varepsilon$ breaks the symmetry only slowly, with the plateau lengthening from about 300 steps at $\varepsilon=10^{-1}$ to over 11,000 at $\varepsilon=10^{-12}$; floating-point rounding acts as such a perturbation, so the proof is exact only in exact arithmetic. Across 200 random seeds per width, 60.5\% of networks with two hidden units solve the task, compared with 94.5\% for three units and 100\% for five or ten. Larger initial weights shorten the plateau but lower the success rate (for three units, 100\% of seeds at scale at most $0.3$ versus 55\% at scale $5$). Initialization therefore decides both whether the hidden layer is used and which solution gradient descent finds, and wider networks are far less sensitive to it.
+Why can identical neural networks, trained on the same data, produce different results? We study this question for a one-hidden-layer $\tanh$ network trained by deterministic full-batch gradient descent on noisy XOR, so that the initial weights are the only source of randomness. We derive the gradients by hand and verify them against central finite differences to a relative error of about $10^{-10}$. We prove by induction that if all hidden units start with identical parameters, they remain identical at every step, so the network behaves as a single hidden unit with a straight decision boundary and cannot solve XOR. We show that this follows from the network's invariance under permuting its hidden units, derive the reduced dynamics of a symmetric network, and prove that the symmetric configuration is nevertheless a saddle whenever the hidden layer is still learning. A linearization about the symmetric trajectory predicts how long a perturbation of size $\varepsilon$ takes to break the symmetry, to within 11\% of the observed escape times for $\varepsilon$ from $10^{-3}$ to $10^{-11}$. Experiments agree with the theory: a randomly initialized network with five hidden units reaches 97.5\% test accuracy, while logistic regression stays at chance (48.5\%). Over 200 seeds per width, identical initialization solves none of 800 runs within 5000 steps and never exceeds the 74\% accuracy of a straight-line boundary, whereas random initialization solves 60.5\% of runs with two hidden units, 94.5\% with three and 100\% with five or ten. Floating-point rounding can act as a perturbation of the identical start: at five units it breaks the symmetry in 82 of 200 runs within 40,000 steps, while at other widths the units stay bitwise identical. Larger initial weights shorten the plateau but lower the success rate (for three units, 100\% of seeds at scale at most $0.3$ versus 55\% at scale $5$). Initialization therefore decides both whether the hidden layer is used and which solution gradient descent finds, and wider networks are far less sensitive to it.
 \end{abstract}
 
 %------------------------------------------------------------------
@@ -53,12 +55,12 @@ Training a neural network is a non-convex optimization problem, and two runs of 
 
 We use the task of classifying noisy samples of XOR with a one-hidden-layer network. The answer we develop has three parts:
 \begin{enumerate}[label=(\roman*)]
-  \item \textbf{Identical weights cannot work.} If all hidden units start identically, they receive identical gradients at every step and stay identical (Theorem~\ref{thm:sym}). The network then has one effective hidden unit, whose decision boundary is a straight line, and no line separates XOR (Proposition~\ref{prop:xor}).
+  \item \textbf{Identical weights cannot work, in exact arithmetic.} If all hidden units start identically, they receive identical gradients at every step and stay identical (Theorem~\ref{thm:sym}). This is a consequence of the network's invariance under reordering its units (Theorem~\ref{thm:perm}). The network then has one effective hidden unit, whose decision boundary is a straight line, and no line separates XOR (Proposition~\ref{prop:xor}). The symmetric configuration is, however, a saddle (Lemma~\ref{lem:saddle}). A linearization predicts how fast a small asymmetry, including floating-point rounding, grows (Proposition~\ref{prop:lin}).
   \item \textbf{Random weights break the symmetry, but not equally well.} Different random initializations end at different solutions. The probability of a bad outcome falls steeply with the number of hidden units and rises with the scale of the initial weights.
   \item \textbf{There is a speed--reliability trade-off.} Small initial weights are reliable but slow to leave the starting plateau; large ones are fast but fail more often.
 \end{enumerate}
 
-Sections~\ref{sec:model}--\ref{sec:linear} contain the mathematics (gradients, the symmetry theorem, and the comparison with a linear model), Sections~\ref{sec:setup}--\ref{sec:results} the experiments, and Section~\ref{sec:disc} the interpretation and limits. All code is written from scratch in NumPy and available at \url{https://github.com/YashShah138/math4377-final-project}. We follow Roch~\cite{roch} for gradient descent and logistic regression.
+Sections~\ref{sec:model}--\ref{sec:linear} contain the mathematics (gradients, the symmetry theorem and its stability, and the comparison with a linear model), Sections~\ref{sec:setup}--\ref{sec:results} the experiments, and Section~\ref{sec:disc} the interpretation and limits. All code is written from scratch in NumPy and available at \url{https://github.com/YashShah138/math4377-final-project}. We follow Roch~\cite{roch} for gradient descent and logistic regression.
 
 %------------------------------------------------------------------
 \section{Model and gradients}
@@ -91,7 +93,25 @@ For one example, with $\odot$ denoting elementwise multiplication,
 By the chain rule, $\partial L/\partial z=(\partial L/\partial p)(\partial p/\partial z)$. Here $\partial L/\partial p=-y/p+(1-y)/(1-p)=(p-y)/\bigl(p(1-p)\bigr)$ and $\partial p/\partial z=p(1-p)$, so the factors cancel and we obtain \eqref{eq:dz}. Since $z=w_2\tr h+b_2$, the output-layer gradients \eqref{eq:out} follow, and $\partial L/\partial h=(p-y)\,w_2$. Because $h_j=\tanh(a_j)$ and $\tanh'(a)=1-\tanh^2(a)$, we get $\delta_j=(\partial L/\partial h_j)(1-h_j^2)$, which is \eqref{eq:delta}. Finally $a=W_1x+b_1$ gives \eqref{eq:first}.
 \end{proof}
 
-For a dataset, the gradient of $\ell$ is the average of the per-example gradients. Stacking inputs in $X\in\R^{n\times 2}$ and hidden activations in $H\in\R^{n\times k}$, and writing $dz=(p-y)/n\in\R^n$, we have $\partial\ell/\partial w_2=H\tr dz$, $\partial\ell/\partial b_2=\sum_i dz_i$, $\Delta=(dz\,w_2\tr)\odot(1-H^{\odot2})$, $\partial\ell/\partial W_1=\Delta\tr X$ and $\partial\ell/\partial b_1=\sum_i\Delta_{i,:}$. As a shape check, $\Delta\tr X$ is $(k\times n)(n\times 2)=k\times 2$, the shape of $W_1$.
+For a dataset, the gradient of $\ell$ is the average of the per-example gradients. The code evaluates it for all examples at once.
+
+\begin{proposition}[Batch gradients]
+\label{prop:batch}
+Stack the inputs as rows of $X\in\R^{n\times 2}$, the hidden activations as rows of $H=\tanh(XW_1\tr+\mathbf 1b_1\tr)\in\R^{n\times k}$, and let $e=(p-y)/n\in\R^n$. Then
+\[
+  \frac{\partial\ell}{\partial w_2}=H\tr e,\quad
+  \frac{\partial\ell}{\partial b_2}=\mathbf 1\tr e,\quad
+  \Delta=(e\,w_2\tr)\odot(\mathbf 1\mathbf 1\tr-H^{\odot2}),\quad
+  \frac{\partial\ell}{\partial W_1}=\Delta\tr X,\quad
+  \frac{\partial\ell}{\partial b_1}=\Delta\tr\mathbf 1 .
+\]
+\end{proposition}
+
+\begin{proof}
+Row $i$ of $H$ is $h_i\tr$ and $\ell=\frac1n\sum_iL_i$. By \eqref{eq:out}, $\partial\ell/\partial w_2=\frac1n\sum_i(p_i-y_i)h_i=\sum_ie_ih_i=H\tr e$, and $\partial\ell/\partial b_2=\sum_ie_i$. By \eqref{eq:delta}, the per-example $\delta_i$ divided by $n$ is $e_i\,w_2\odot(1-h_i^{\odot2})$, which is row $i$ of $\Delta$. By \eqref{eq:first}, $\partial\ell/\partial W_1=\frac1n\sum_i\delta_ix_i\tr=\sum_i\Delta_{i,:}\tr x_i\tr=\Delta\tr X$ and $\partial\ell/\partial b_1=\sum_i\Delta_{i,:}\tr=\Delta\tr\mathbf 1$.
+\end{proof}
+
+As a shape check, $\Delta\tr X$ is $(k\times n)(n\times 2)=k\times 2$, the shape of $W_1$. Column $j$ of $\Delta$ involves only unit $j$ (its activations $H_{:,j}$ and its output weight $w_{2,j}$), together with the shared residual $e$. This column structure is what the next section exploits.
 
 \emph{*Note: $\odot$ is the symbol used for element-wise multiplication}
 
@@ -126,12 +146,121 @@ Averaging over the examples preserves equality across units, so the full gradien
 If $\theta_t$ is symmetric, the network computes $z=(kv)\tanh(r\tr x+c)+b_2$, which is a network with a single hidden unit and output weight $kv$.
 \end{corollary}
 
+\subsection{Permutation symmetry}
+\label{sec:perm}
+
+The proof of Theorem~\ref{thm:sym} is a special case of a structural fact: the network does not know the order of its hidden units. For a $k\times k$ permutation matrix $P$, let $P$ act on parameters by reordering the units, $P\theta=(PW_1,Pb_1,Pw_2,b_2)$. This map is linear and orthogonal on the parameter space.
+
+\begin{lemma}[Invariance and equivariance]
+\label{lem:perm}
+For every permutation $P$ and every $\theta$, $\ell(P\theta)=\ell(\theta)$ and $\nabla\ell(P\theta)=P\,\nabla\ell(\theta)$.
+\end{lemma}
+
+\begin{proof}
+Reordering the units reorders the entries of $a$ and $h$ in the same way, so $h(P\theta)=Ph(\theta)$ and $z(P\theta)=(Pw_2)\tr Ph+b_2=w_2\tr P\tr Ph+b_2=z(\theta)$, since $P\tr P=I$. Every logit is unchanged, so $\ell(P\theta)=\ell(\theta)$. Differentiating the identity $\ell(P\theta)=\ell(\theta)$ in $\theta$ with the chain rule gives $P\tr\nabla\ell(P\theta)=\nabla\ell(\theta)$, and multiplying by $P$ gives the second claim.
+\end{proof}
+
+\begin{theorem}[Any symmetry of the start is preserved]
+\label{thm:perm}
+Let $\mathcal G$ be any set of permutations with $P\theta_0=\theta_0$ for all $P\in\mathcal G$. Then $P\theta_t=\theta_t$ for all $P\in\mathcal G$ and all $t\ge0$.
+\end{theorem}
+
+\begin{proof}
+Let $\Phi(\theta)=\theta-\eta\nabla\ell(\theta)$ be one gradient step. By Lemma~\ref{lem:perm}, $\Phi(P\theta)=P\theta-\eta P\nabla\ell(\theta)=P\Phi(\theta)$, so $\Phi$ commutes with every permutation. If $P\theta_t=\theta_t$, then $P\theta_{t+1}=P\Phi(\theta_t)=\Phi(P\theta_t)=\Phi(\theta_t)=\theta_{t+1}$. Induction on $t$ completes the proof.
+\end{proof}
+
+Taking $\mathcal G$ to be all permutations recovers Theorem~\ref{thm:sym}, because the parameters fixed by every permutation are exactly the symmetric ones. Taking $\mathcal G=\{P_{ij}\}$, the transposition of units $i$ and $j$, shows that \emph{any two units that start equal stay equal}, whatever the other units do. A network with $k$ units whose initialization contains only $m<k$ distinct units therefore trains as a network with at most $m$ units. Equal units are wasted, not only all-equal ones.
+
+\subsection{Reduced dynamics of a symmetric network}
+\label{sec:reduced}
+
+Corollary~\ref{cor:one} says what a symmetric network computes. The next result says how it trains. Let $\ell_1(r,c,u,b_2)$ denote the training loss of a one-unit network $z=u\tanh(r\tr x+c)+b_2$.
+
+\begin{proposition}[Reduced dynamics]
+\label{prop:reduced}
+Let $\theta_t$ be symmetric with parameters $(r_t,c_t,v_t,b_{2,t})$, and set $u_t=kv_t$. Then gradient descent with step $\eta$ on the $k$-unit network is exactly gradient descent on $\ell_1$ with step $\eta/k$ for $(r,c)$, step $\eta k$ for $u$, and step $\eta$ for $b_2$:
+\[
+  (r,c)_{t+1}=(r,c)_t-\frac{\eta}{k}\nabla_{(r,c)}\ell_1,\qquad
+  u_{t+1}=u_t-\eta k\,\frac{\partial\ell_1}{\partial u},\qquad
+  b_{2,t+1}=b_{2,t}-\eta\frac{\partial\ell_1}{\partial b_2}.
+\]
+\end{proposition}
+
+\begin{proof}
+Both networks have the same logits, so they have the same residuals $p_j-y_j$. Write $\tilde x=(x,1)$ and $g=\tanh(r\tr x+c)$. By Proposition~\ref{prop:grad}, each unit of the $k$-unit network receives $\partial\ell/\partial(W_{1,i},b_{1,i})=\frac1n\sum_j(p_j-y_j)\,v\,(1-g_j^2)\,\tilde x_j$. The one-unit network receives $\nabla_{(r,c)}\ell_1=\frac1n\sum_j(p_j-y_j)\,u\,(1-g_j^2)\,\tilde x_j$, which is $k$ times larger because $u=kv$. Hence the update of $(r,c)$ is a step of size $\eta/k$ on $\ell_1$. Similarly, $\partial\ell/\partial w_{2,i}=\frac1n\sum_j(p_j-y_j)g_j=\partial\ell_1/\partial u$, so $v_{t+1}=v_t-\eta\,\partial\ell_1/\partial u$; multiplying by $k$ gives the update of $u$. The bias $b_2$ enters both networks in the same way.
+\end{proof}
+
+The width $k$ does not change what a symmetric network can represent, but it does change how it trains: it multiplies the initial output weight ($u_0=kv_0$), divides the effective step on the hidden layer by $k$, and multiplies the effective step on the output weight by $k$. Outcomes after a fixed number of steps can therefore depend on $k$ even though the limit (one unit, one line) does not. We see this in Section~\ref{sec:seeds}.
+
+\subsection{Linearized symmetry breaking}
+\label{sec:lin}
+
+Theorem~\ref{thm:sym} says the symmetric set is invariant. It does not say whether a nearby start stays nearby. To answer that, collect the parameters of unit $i$ into $\phi_i=(W_{1,i},b_{1,i},w_{2,i})\in\R^4$ and write its contribution to the logit as
+\[
+  \psi(\phi;x)=v\tanh(r\tr x+c),\qquad \phi=(r,c,v),\qquad z=\sum_{i=1}^k\psi(\phi_i;x)+b_2 .
+\]
+By Proposition~\ref{prop:grad}, $\nabla_{\phi_i}\ell=\frac1n\sum_j(p_j-y_j)\nabla_\phi\psi(\phi_i;x_j)$. With $\tilde x=(x,1)$, $s=r\tr x+c$, $g=\tanh s$ and the identities $\frac{d}{ds}\tanh s=1-g^2$ and $\frac{d^2}{ds^2}\tanh s=-2g(1-g^2)$,
+\begin{equation}
+  \nabla_\phi\psi=\begin{pmatrix} v(1-g^2)\,\tilde x\\ g\end{pmatrix},\qquad
+  \nabla^2_\phi\psi=\begin{pmatrix} -2vg(1-g^2)\,\tilde x\tilde x\tr & (1-g^2)\,\tilde x\\ (1-g^2)\,\tilde x\tr & 0\end{pmatrix}.
+  \label{eq:psihess}
+\end{equation}
+
+\begin{proposition}[Linearization about a symmetric point]
+\label{prop:lin}
+Let $\theta$ have unit parameters $\phi_i=\phi+d_i$ with $\sum_id_i=0$, and let $p_j$ be the predictions of the symmetric network with unit parameters $\phi$. Define
+\begin{equation}
+  M=\frac1n\sum_{j=1}^n(p_j-y_j)\,\nabla^2_\phi\psi(\phi;x_j)\ \in\R^{4\times4}.
+  \label{eq:M}
+\end{equation}
+After one gradient step, $\phi_i^+=\phi^++d_i^+$, where $\phi^+$ is the gradient step of the symmetric network up to $O(\|d\|^2)$, and
+\[
+  d_i^+=(I-\eta M)\,d_i+O(\|d\|^2),\qquad \textstyle\sum_id_i^+=0 .
+\]
+\end{proposition}
+
+\begin{proof}
+By Taylor's theorem, $z_j=\sum_i\psi(\phi+d_i;x_j)+b_2=k\psi(\phi;x_j)+\nabla_\phi\psi(\phi;x_j)\tr\sum_id_i+b_2+O(\|d\|^2)$. The linear term vanishes because $\sum_id_i=0$, so every logit, and hence every residual $p_j-y_j$, equals that of the symmetric network up to $O(\|d\|^2)$. The output is blind to the deviations at first order. Expanding $\nabla_\phi\psi$ in the gradient of unit $i$,
+\[
+  \nabla_{\phi_i}\ell=\frac1n\sum_j(p_j-y_j)\bigl[\nabla_\phi\psi(\phi;x_j)+\nabla_\phi^2\psi(\phi;x_j)\,d_i\bigr]+O(\|d\|^2)=\gamma+Md_i+O(\|d\|^2),
+\]
+where $\gamma$ is the per-unit gradient of the symmetric network. Averaging over $i$ removes $Md_i$, so the mean $\phi$ takes the symmetric step $\phi^+=\phi-\eta\gamma$, and the deviation takes the step $d_i^+=d_i-\eta Md_i$. The same holds for $b_2$, whose gradient $\frac1n\sum_j(p_j-y_j)$ is unchanged at first order.
+\end{proof}
+
+Since $\eta>0$, a deviation along an eigenvector of $M$ with eigenvalue $\lambda<0$ is multiplied by $1+\eta|\lambda|>1$ at each step, so the symmetric point is linearly unstable exactly when $M$ has a negative eigenvalue (for $\eta\lambda_{\max}<2$, which holds throughout our runs). There is no first-order (Gauss--Newton) term in $M$, because the output does not feel the deviations at first order. Only the curvature of the individual units, weighted by the residuals, drives the separation. The structure of \eqref{eq:psihess} decides the sign.
+
+\begin{lemma}[The symmetric point is a saddle]
+\label{lem:saddle}
+Write $M=\begin{pmatrix}A&\beta\\\beta\tr&0\end{pmatrix}$ with $A\in\R^{3\times3}$ and $\beta=\frac1n\sum_j(p_j-y_j)(1-g_j^2)\tilde x_j\in\R^3$. If $\beta\neq0$, then $M$ has a negative eigenvalue, and
+\[
+  \lambda_{\min}(M)\le\min_{m:\,\beta_m\ne0}\ \tfrac12\Bigl(A_{mm}-\sqrt{A_{mm}^2+4\beta_m^2}\Bigr)<0 .
+\]
+Moreover $\beta=0$ if and only if the hidden-layer gradient of the symmetric network vanishes (when $v\neq0$).
+\end{lemma}
+
+\begin{proof}
+The $(4,4)$ entry of $M$ is zero because $\psi$ is linear in $v$. Restrict the quadratic form of $M$ to the span of $e_m$ and $e_4$: this gives the $2\times2$ matrix $\begin{pmatrix}A_{mm}&\beta_m\\\beta_m&0\end{pmatrix}$, whose eigenvalues are $\frac12\bigl(A_{mm}\pm\sqrt{A_{mm}^2+4\beta_m^2}\bigr)$. If $\beta_m\ne0$ the smaller one is negative. By the Rayleigh--Ritz characterization, $\lambda_{\min}(M)=\min_{\|w\|=1}w\tr Mw$ is at most the minimum over this two-dimensional subspace, which proves the bound. Finally, by \eqref{eq:delta}, the gradient of the symmetric network with respect to $(W_{1,i},b_{1,i})$ is $v\beta$.
+\end{proof}
+
+So, as long as the symmetric network is still learning in its hidden layer, every symmetric configuration is a saddle and some perturbation grows. The instability fades only as the symmetric network approaches a stationary point in $(r,c)$, which is the one-unit plateau.
+
+\begin{corollary}[Escape time]
+\label{cor:escape}
+Iterating Proposition~\ref{prop:lin} along the symmetric trajectory gives $d_t\approx\Psi_t d_0$ with $\Psi_t=(I-\eta M_{t-1})\cdots(I-\eta M_0)$. For a start $\phi_i=\phi_0+\varepsilon\xi_i$, the gap is therefore $\Gamma_t\approx\varepsilon A(t)$, where the amplification $A(t)$ does not depend on $\varepsilon$, and the units separate when $\varepsilon A(t)\approx1$. If $M_t\equiv M$ were constant with $\lambda_{\min}(M)=-\mu<0$, then $A(t)\asymp(1+\eta\mu)^t$ and the escape time would be
+\[
+  t^\ast(\varepsilon)\approx\frac{\log(1/\varepsilon)}{\log(1+\eta\mu)},
+\]
+growing only logarithmically as $\varepsilon\to0$.
+\end{corollary}
+
+In practice $M_t$ changes along the trajectory, so $A(t)$ is not a pure exponential, and the escape time follows the shape of $A(t)$ instead. Section~\ref{sec:lin-exp} computes $M_t$ and $A(t)$ numerically and compares the prediction $\varepsilon A(t^\ast)=1$ with the observed escape times.
+
 \begin{remark}[Assumptions]
-The proof uses two things: the update is deterministic, and it uses the full batch. Random initialization breaks symmetry at $t=0$; minibatch sampling or dropout would break it during training. This is why the project fixes the data and uses full-batch gradient descent.
+The proof of Theorem~\ref{thm:sym} (and of Theorem~\ref{thm:perm}) uses two things: the update is deterministic, and it uses the full batch. Random initialization breaks symmetry at $t=0$; minibatch sampling or dropout would break it during training. This is why the project fixes the data and uses full-batch gradient descent.
 \end{remark}
 
 \begin{remark}[Floating point]
-Theorem~\ref{thm:sym} holds in exact arithmetic. In floating point each operation rounds with relative error about $10^{-16}$, which acts as a tiny perturbation of a symmetric $\theta_t$. If the symmetric set is unstable, such a perturbation grows. Section~\ref{sec:results} shows that this happens: the gap $\Gamma$ of an identically initialized network grows from rounding level to about $4\times10^{-4}$ in 20,000 steps.
+Theorem~\ref{thm:sym} holds in exact arithmetic. In floating point each operation rounds with relative error about $10^{-16}$. If the units' computations round differently, this acts as a perturbation $\varepsilon\approx10^{-16}$ of a symmetric $\theta_t$, which Lemma~\ref{lem:saddle} says will grow. Whether the units round differently at all depends on how the linear-algebra library orders the operations for each unit, which can depend on $k$. Section~\ref{sec:results} shows both behaviours: for $k=5$ the gap grows from rounding level to $3.6\times10^{-4}$ in 20,000 steps, which by Corollary~\ref{cor:escape} corresponds to an effective initial perturbation of $\varepsilon\approx2\times10^{-17}$, the size of a rounding error, while for $k\in\{2,3,10\}$ the units stay bitwise identical in every run, even after 40,000 steps.
 \end{remark}
 
 
@@ -152,13 +281,24 @@ Suppose $w\tr x+b>0$ at both class-1 corners. The function $x\mapsto w\tr x+b$ i
 
 Proposition~\ref{prop:xor} applies to logistic regression, whose decision boundary is $\{w\tr x+b=0\}$. It also applies to a network with identical hidden units: by Corollary~\ref{cor:one}, $p=\sigma\bigl(\alpha\tanh(r\tr x+c)+b_2\bigr)$, and the boundary $\tanh(r\tr x+c)=-b_2/\alpha$ is a level set of $r\tr x$, a line. A symmetric network can therefore classify at most three of the four corners correctly, about $75\%$ accuracy on noiseless data. A network with at least two distinct hidden units has no such restriction and can separate XOR.
 
-The linear case also explains why logistic regression stalls rather than merely failing to be perfect. At $w=0$, $b=0$ we have $p=\tfrac12$ and
+The linear case also explains why logistic regression stalls rather than merely failing to be perfect. Logistic regression is the model $p=\sigma(w\tr x+b)$ with the loss \eqref{eq:loss}. Write $\tilde x=(x,1)$ and $\beta=(w,b)$.
+
+\begin{proposition}[Logistic regression is convex]
+\label{prop:convex}
+The training loss $\ell(\beta)=\frac1n\sum_i\bigl[\log(1+e^{\beta\tr\tilde x_i})-y_i\beta\tr\tilde x_i\bigr]$ has gradient $\frac1n\sum_i(p_i-y_i)\tilde x_i$ and Hessian $\frac1n\tilde X\tr D\tilde X\succeq0$, where $D=\mathrm{diag}\bigl(p_i(1-p_i)\bigr)$. Hence $\ell$ is convex and every stationary point is a global minimizer.
+\end{proposition}
+
+\begin{proof}
+The form of $\ell$ is the stable form of the cross-entropy derived in Appendix~\ref{app:calc}. Differentiating $\log(1+e^{s})$ gives $\sigma(s)$, and differentiating $\sigma(s)$ gives $\sigma(s)(1-\sigma(s))$. With $s_i=\beta\tr\tilde x_i$ this yields the gradient and the Hessian $\frac1n\sum_ip_i(1-p_i)\tilde x_i\tilde x_i\tr$. For any $u$, $u\tr\bigl(\frac1n\tilde X\tr D\tilde X\bigr)u=\frac1n\sum_ip_i(1-p_i)(u\tr\tilde x_i)^2\ge0$. A differentiable convex function lies above its tangent planes, so a zero gradient means a global minimum.
+\end{proof}
+
+At $\beta=0$ we have $p=\tfrac12$ and
 \begin{equation}
   \frac{\partial\ell}{\partial w}=\frac1n\sum_i\bigl(\tfrac12-y_i\bigr)x_i=\tfrac14(\mu_0-\mu_1),\qquad
   \frac{\partial\ell}{\partial b}=\frac1n\sum_i\bigl(\tfrac12-y_i\bigr)=0,
   \label{eq:lrgrad}
 \end{equation}
-for balanced classes with class means $\mu_0,\mu_1$. For XOR both class means are $(\tfrac12,\tfrac12)$, so the gradient is zero up to sampling noise. The logistic loss is convex, so in expectation this point is a global minimizer and its value is $\ln2\approx0.693$: no linear model can beat guessing on XOR.
+for balanced classes with class means $\mu_0,\mu_1$. For the noisy XOR distribution, each class is an equal mixture of two corners with mean-zero noise, so $\mathbb E[x\mid y=0]=\frac12\bigl((0,0)+(1,1)\bigr)=(\tfrac12,\tfrac12)=\mathbb E[x\mid y=1]$. The gradient of the \emph{expected} loss at $\beta=0$ is therefore exactly zero. By Proposition~\ref{prop:convex}, applied to the expected loss, which is an average of convex functions, $\beta=0$ is a global minimizer of the expected loss, with value $\ln2\approx0.693$. No linear model can beat guessing on XOR in expectation, and on a finite sample the gradient at zero is only the sampling error $\tfrac14(\mu_0-\mu_1)$.
 
 %------------------------------------------------------------------
 \section{Experimental setup}
@@ -180,16 +320,18 @@ We compare the analytic gradient of Proposition~\ref{prop:grad} with the central
 \[
   \frac{\ell(\theta+\epsilon e_i)-\ell(\theta-\epsilon e_i)}{2\epsilon}
 \]
-for every parameter $\theta_i$. The truncation error is $O(\epsilon^2)$ and the floating-point round-off error is of order $u/\epsilon$, where $u\approx1.1\times10^{-16}$ is the unit round-off. The total error is therefore $E(\epsilon)\approx C_1\epsilon^2+C_2u/\epsilon$, which is minimized at $\epsilon^\ast\propto u^{1/3}\approx5\times10^{-6}$.
+for every parameter $\theta_i$. Write $f(s)=\ell(\theta+se_i)$. Taylor expansion gives $f(\pm\epsilon)=f(0)\pm\epsilon f'(0)+\frac{\epsilon^2}2f''(0)\pm\frac{\epsilon^3}6f'''(0)+O(\epsilon^4)$, so the even terms cancel in the difference and
+\[
+  \frac{f(\epsilon)-f(-\epsilon)}{2\epsilon}=f'(0)+\frac{\epsilon^2}{6}f'''(0)+O(\epsilon^4).
+\]
+The truncation error is therefore $O(\epsilon^2)$. Each evaluation of $f$ carries a rounding error of about $u|f|$, where $u\approx1.1\times10^{-16}$ is the unit round-off, and the difference quotient divides this by $2\epsilon$, giving a round-off error of order $u|f|/\epsilon$. The total error $E(\epsilon)\approx C_1\epsilon^2+C_2u/\epsilon$ is minimized where $2C_1\epsilon=C_2u/\epsilon^2$, that is at $\epsilon^\ast=(C_2u/2C_1)^{1/3}\propto u^{1/3}\approx5\times10^{-6}$, where $E(\epsilon^\ast)\propto u^{2/3}\approx2\times10^{-11}$.
 
-\begin{figure}[h]
+\begin{figure}[t]
   \centering
-  \includegraphics[width=0.75\textwidth]{gradcheck.png}
+  \includegraphics[width=0.6\textwidth]{gradcheck.png}
   \caption{Relative error between analytic and central-difference gradients as a function of the step size $\epsilon$ ($k=5$, random initialization, seed 0). Coloured curves are individual parameter blocks, the black curve is the whole gradient, and the dashed line has slope 2. The U-shape reflects truncation error for large $\epsilon$ and round-off error for small $\epsilon$.}
   \label{fig:gradcheck}
 \end{figure}
-
-\newpage
 
 Figure~\ref{fig:gradcheck} shows the expected U-shape, with slope 2 on the right and a minimum near $\epsilon=10^{-5}$. At $\epsilon=10^{-5}$ the relative error of the full gradient is $7.25\times10^{-11}$, with per-block errors of $8.3\times10^{-11}$ ($W_1$), $6.4\times10^{-11}$ ($b_1$), $1.1\times10^{-10}$ ($w_2$) and $2.2\times10^{-11}$ ($b_2$). To confirm that the check can fail, our test suite also breaks the gradients on purpose, by scaling one block by $1.1$ and by dropping the factor $1-h^2$ in \eqref{eq:delta}, and verifies that both errors are detected.
 
@@ -253,15 +395,33 @@ We train the same five-unit network from four starting points: identical units (
   \label{fig:sym}
 \end{figure}
 
-The identically initialized network behaves as Corollary~\ref{cor:one} predicts. Its loss stalls at $0.52$, below the guessing value because one effective unit can still classify three corners, and its test accuracy is $71.5\%$, below the $75\%$ ceiling for a line. The gap $\Gamma$ stays at rounding level for thousands of steps (panel C) and has grown only to $3.6\times10^{-4}$ after 20,000 steps, so the units are still essentially identical and the network never leaves the plateau.
+The identically initialized network behaves as Corollary~\ref{cor:one} predicts. Its loss first stays near $\ln2$ for about 5000 steps (Figure~\ref{fig:lin}A), then falls to $0.52$, below the guessing value because one effective unit can still classify three corners. Its test accuracy is $71.5\%$, below the $75\%$ ceiling for a line. The gap $\Gamma$ stays at rounding level for thousands of steps (panel C) and has grown only to $3.6\times10^{-4}$ after 20,000 steps, so the units are still essentially identical and the network never leaves the plateau.
 
-\newpage Perturbing the start by even a tiny amount allows the network to escape, but the smaller the perturbation, the longer it waits. Table~\ref{tab:eps} (Appendix~\ref{app:tables}) lists the number of steps to leave the plateau for twelve values of $\varepsilon$: it increases monotonically from 316 steps at $\varepsilon=10^{-1}$ to 11,527 at $\varepsilon=10^{-12}$, and rises sharply for the smallest values. We do not derive this growth law. The identical start corresponds to an effective perturbation of about $10^{-16}$ (rounding), which would give a still longer plateau than the 11,527 steps at $10^{-12}$, consistent with it not escaping within 20,000 steps. All runs that escape end with large gaps $\Gamma$ between units (panel C and Table~\ref{tab:sym}), meaning the units have specialized, and with test accuracy at the level of the random start. Hence the symmetric point is unstable, and Theorem~\ref{thm:sym} should be read as a statement about exact arithmetic.
+Perturbing the start by even a tiny amount allows the network to escape, but the smaller the perturbation, the longer it waits. Table~\ref{tab:eps} (Appendix~\ref{app:tables}) lists the number of steps to leave the plateau for twelve values of $\varepsilon$: it increases monotonically from 316 steps at $\varepsilon=10^{-1}$ to 11,527 at $\varepsilon=10^{-12}$. The curve is flat in the middle, with only about 200 extra steps per factor of 10 between $10^{-6}$ and $10^{-9}$, and rises sharply for the smallest values. All runs that escape end with large gaps $\Gamma$ between units (panel C and Table~\ref{tab:sym}), meaning the units have specialized, and with test accuracy at the level of the random start. Section~\ref{sec:lin-exp} explains this shape with the linear theory of Section~\ref{sec:lin}.
+
+\subsection{Linearized symmetry breaking}
+\label{sec:lin-exp}
+
+Along the symmetric trajectory of Table~\ref{tab:sym} ($k=5$, seed 0), we compute the matrix $M_t$ of \eqref{eq:M} at every step and propagate the $\varepsilon=1$ perturbation direction through $d\mapsto(I-\eta M_t)d$. This gives the amplification $A(t)$ of Corollary~\ref{cor:escape}, from which the predicted gap for any $\varepsilon$ is $\varepsilon A(t)$. Figure~\ref{fig:lin} shows the results.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{linearization.png}
+  \caption{Linearized symmetry breaking ($k=5$, $\eta=0.5$, seed 0). (A) Training loss of the symmetric trajectory (red) and $-\lambda_{\min}(M_t)$ (blue, log scale). The dotted line is $\ln2$. (B) Symmetry gap of the actual runs (solid) and the linear prediction $\varepsilon A(t)$ (dashed) for $\varepsilon=10^{-3}$, $10^{-8}$ and the identical start. For the identical start, the prediction uses the effective $\varepsilon\approx2\times10^{-17}$ implied by its final gap. (C) Observed escape step (first step with training loss below $0.3$) and predicted escape step (first $t$ with $\varepsilon A(t)\ge1$).}
+  \label{fig:lin}
+\end{figure}
+
+\paragraph{The symmetric point is always a saddle.} $\lambda_{\min}(M_t)$ is negative at every one of the 20,000 steps, as Lemma~\ref{lem:saddle} predicts while the hidden layer is still learning. Its magnitude varies by two orders: between $3\times10^{-3}$ and $10^{-2}$ while the loss sits at $\ln2$, a peak of $2.7\times10^{-2}$ at step 5251, when the symmetric network drops from $\ln2$ towards $0.52$, and only $3\times10^{-4}$ by step 20,000, as the network approaches the one-unit plateau and its hidden-layer gradient $v\beta$ vanishes. Throughout, $\eta\lambda_{\max}(M_t)\le0.03$, so all growth comes from the negative eigenvalues.
+
+\paragraph{The linear theory is quantitatively accurate.} For $\varepsilon=10^{-8}$ the predicted and actual gaps agree to three or four significant digits for the first 4500 steps, while the gap grows from $1.8\times10^{-8}$ to $4\times10^{-4}$ (panel B). The test suite checks this agreement. The prediction breaks down only once the gap reaches order $10^{-2}$, where the $O(\|d\|^2)$ terms take over and the units separate.
+
+\paragraph{Escape times.} The amplification grows by about $10^{1.4}$ in the first 2000 steps, $10^{6.1}$ by step 5000 and $10^{12.1}$ by step 10,000, and then only slowly. This explains the shape of the escape curve. Perturbations from $10^{-4}$ down to $10^{-10}$ all reach order one during the short burst of fast growth around step 5000, so their escape times are bunched between about 4000 and 6000 steps. Smaller perturbations miss the burst and must wait for the slow growth that follows. The prediction $\varepsilon A(t^\ast)=1$ matches the observed escape step to within 6\% for every $\varepsilon$ from $10^{-4}$ to $10^{-11}$, and to within 11\% at $10^{-3}$ (panel C; for example 5352 predicted against 5430 observed at $\varepsilon=10^{-8}$). It underestimates the escape at $\varepsilon=10^{-12}$ (9561 against 11,527) and is far off for $\varepsilon\ge10^{-2}$, where the start is no longer close to symmetric. Running the identical start backwards through $A(t)$, its final gap of $3.6\times10^{-4}$ corresponds to an initial perturbation of $2\times10^{-17}$, the size of a single rounding error. This supports the reading of Remark~2: in floating point the identical start is a near-symmetric start with $\varepsilon\approx10^{-17}$, and it has simply not reached escape within 20,000 steps.
 
 
-\subsection{Variability across random seeds}
+\subsection{Identical and random initialization over repeated trials}
 \label{sec:seeds}
 
-Random initialization breaks the symmetry, but different seeds can still end in different places. We train networks that differ only in the seed, 200 seeds for each width $k\in\{2,3,5,10\}$ at $\tau=0.5$, $\eta=0.5$ and 5000 steps. Table~\ref{tab:width} and Figure~\ref{fig:seeds} give the results.
+Random initialization breaks the symmetry, but different seeds can still end in different places. We train networks that differ only in the seed, 200 seeds for each width $k\in\{2,3,5,10\}$ at $\tau=0.5$, $\eta=0.5$ and 5000 steps. We repeat the same sweep with identical initialization: for each seed, the seed draws one shared row $r$ and output weight $v$ from $\mathcal N(0,\tau^2)$, which every hidden unit starts from. Table~\ref{tab:width} and Figure~\ref{fig:seeds} give the random-initialization results, and Table~\ref{tab:identical} the identical ones.
 
 \begin{table}[t]
   \centering
@@ -281,12 +441,36 @@ Random initialization breaks the symmetry, but different seeds can still end in 
 
 \begin{figure}[t]
   \centering
-  \includegraphics[width=0.65\textwidth]{seed_sweep.png}
-  \caption{Variability across 200 random initializations. Top: histograms of test accuracy for each width, split into solved (blue) and not solved (red) runs. Bottom: fraction of solved runs with 95\% Wilson intervals.}
+  \includegraphics[width=0.8\textwidth]{identical_vs_random.png}
+  \caption{Identical versus random initialization over the same 200 seeds per width ($\tau=0.5$, $\eta=0.5$, 5000 steps). Top: histograms of test accuracy for random (blue) and identical (red) initialization. Bottom: fraction of solved runs with 95\% Wilson intervals.}
   \label{fig:seeds}
 \end{figure}
 
 The success rate rises steeply with width: 39.5\% of two-unit runs fail, 5.5\% of three-unit runs, and none of the 200 runs with five or ten units. The intervals for $k=2$ and $k=3$ do not overlap, so this difference is not sampling noise; the intervals for $k=5$ and $k=10$ are identical, so this sweep cannot separate them. The lowest test accuracy over all runs is $0.720$ for both $k=2$ and $k=3$, which matches the three-corners ceiling of Proposition~\ref{prop:xor}. Even runs that solve the task are slightly worse for narrow networks: mean test accuracy over solved runs is $0.948$ for $k=2$ against $0.968$, $0.974$ and $0.978$ for wider networks. Figure~\ref{fig:bound} shows decision boundaries for one failed and one successful two-unit run, next to the logistic-regression line.
+
+\begin{table}[t]
+  \centering
+  \caption{Identical initialization over the same 200 seeds per width ($\tau=0.5$, $\eta=0.5$). Left: 5000 steps, as in Table~\ref{tab:width}. Right: the same runs continued to 40,000 steps; ``separated'' counts runs whose final gap $\Gamma$ exceeds $10^{-6}$.}
+  \label{tab:identical}
+  \small
+  \setlength{\tabcolsep}{4.5pt}
+  \begin{tabular}{r ccccc cc}
+    \toprule
+    & \multicolumn{5}{c}{5000 steps} & \multicolumn{2}{c}{40,000 steps}\\
+    \cmidrule(lr){2-6}\cmidrule(lr){7-8}
+    $k$ & solved & 95\% CI & mean test acc. & max test acc. & mean train loss & solved & separated\\
+    \midrule
+    2  & 0/200 & [0\%, 1.9\%] & 0.720 & 0.740 & 0.520 & 0/200  & 0/200\\
+    3  & 0/200 & [0\%, 1.9\%] & 0.704 & 0.740 & 0.533 & 0/200  & 0/200\\
+    5  & 0/200 & [0\%, 1.9\%] & 0.673 & 0.740 & 0.561 & 31/200 & 82/200\\
+    10 & 0/200 & [0\%, 1.9\%] & 0.648 & 0.740 & 0.582 & 0/200  & 0/200\\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Identical initialization.} Over the same 200 seeds, identical initialization solves none of the 800 runs within 5000 steps (95\% Wilson interval $[0\%,1.9\%]$ at each width), against $60.5\%$ to $100\%$ for random initialization. No run exceeds $0.740$ test accuracy, the ceiling of Proposition~\ref{prop:xor}. The final losses fall into two groups. Most runs (195, 180, 143 and 128 for $k=2,3,5,10$) have reached the one-unit plateau near $0.52$, with test accuracy $0.70$ to $0.74$. The others (5, 18, 47 and 67 runs) are still near $\ln2$, with test accuracy $0.465$ to $0.62$. Like the seed-0 run of Figure~\ref{fig:lin}A, they have simply not yet left the starting saddle. Continued to 40,000 steps, every one of them at $k\le5$ leaves it, while 26 runs at $k=10$ remain. This second group grows with width, so mean test accuracy falls from $0.720$ at $k=2$ to $0.648$ at $k=10$. Since the function a symmetric network computes does not depend on $k$ (Corollary~\ref{cor:one}), the width acts only through the training dynamics of Proposition~\ref{prop:reduced}: the output weight starts $k$ times larger, and the hidden layer moves with step $\eta/k$.
+
+\paragraph{Escape through rounding.} For $k\in\{2,3,10\}$ the gap $\Gamma$ is exactly zero in every run, even after 40,000 steps. The units round identically, so floating point preserves the symmetry exactly and Theorem~\ref{thm:sym} holds to the last bit. For $k=5$ the units round differently and the saddle amplifies the difference, as in Section~\ref{sec:lin-exp}. After 40,000 steps, 82 of the 200 runs have a gap above $10^{-6}$ and 31 have solved the task (15.5\%, 95\% CI $[11.1\%,21.2\%]$). These solutions are weaker than those from random initialization: every one ends at training loss $0.170$ and test accuracy $0.955$--$0.960$, against a mean loss of $0.018$ and accuracy $0.974$ for random initialization at $k=5$. So the symmetry is broken in practice, but only by accident of the arithmetic and only after thousands of wasted steps.
 
 \begin{figure}[t]
   \centering
@@ -314,23 +498,23 @@ We vary one factor at a time, with 100 seeds per setting. Figure~\ref{fig:param}
 \paragraph{Learning rate.} For $k=3$ the success rate is flat at about 96--97\% for $\eta$ between $0.1$ and $2$, while the number of steps falls by a factor of about 19 over that range. At $\eta=0.01$ only 9\% of runs are solved, but those that are took a median of 4634 of the 5000 steps, so we read this as the step budget being too short, not as genuine failure. At $\eta=5$ the success rate drops to 62\%, which we attribute to instability from overly large steps.
 
 %------------------------------------------------------------------
-\newpage
 \section{Discussion and limitations}
 \label{sec:disc}
 
-The results answer the central question at three levels. At the extreme, identical initialization provably wastes the hidden layer (Theorem~\ref{thm:sym}), and experiments confirm it down to the predicted accuracy ceiling. Away from the extreme, random initialization is necessary to break the symmetry, and a symmetric start with a tiny perturbation still stalls for a time that grows quickly as the perturbation shrinks. Finally, among random initializations, the chance of ending in a bad solution depends on width and on the scale of the initial weights: it is large for two hidden units, small for three and undetectable for five or more at moderate scale. Initial scale and learning rate also trade speed against reliability.
+The results answer the central question at three levels. At the extreme, identical initialization provably wastes the hidden layer (Theorems~\ref{thm:sym} and~\ref{thm:perm}), and over 800 runs no identically initialized network exceeds the accuracy ceiling for a line. Away from the extreme, the symmetric set is invariant but unstable: it is a saddle whenever the hidden layer is still learning (Lemma~\ref{lem:saddle}), and the linearization of Proposition~\ref{prop:lin} predicts how long a perturbation of size $\varepsilon$ takes to break it, to within 11\% for every $\varepsilon$ from $10^{-3}$ to $10^{-11}$. Finally, among random initializations, the chance of ending in a bad solution depends on width and on the scale of the initial weights: it is large for two hidden units, small for three and undetectable for five or more at moderate scale. Initial scale and learning rate also trade speed against reliability.
 
 \paragraph{Limitations.}
 \begin{itemize}
   \item The dataset is small, synthetic and two-dimensional, and we used a single draw of it, so the sweeps vary the initialization but not the data. Quantitative results may not transfer to larger networks or real data.
   \item We use full-batch gradient descent only; minibatch noise breaks the symmetry argument. Theorem~\ref{thm:sym} is exact only in exact arithmetic and holds in floating point up to a finite horizon.
   \item The sweeps vary one factor at a time, so interactions between width, scale and learning rate are not studied. A run that is not solved within 5000 steps may be slow rather than stuck (as for $\eta=0.01$). Baseline hyperparameters were selected using a single initialization.
-  \item We do not derive the failure probability as a function of width, the growth law of the escape time in $\varepsilon$, or the saturation mechanism proposed for large scales; these are observations, not theorems.
+  \item The escape-time prediction rests on a numerically computed amplification $A(t)$ along one symmetric trajectory ($k=5$, seed 0). We do not have a closed form for $A(t)$, so the shape of the escape curve is explained, not derived. The linear theory also does not apply once the gap is of order $10^{-2}$ or for large perturbations.
+  \item We do not derive the failure probability of random initialization as a function of width, or the saturation mechanism proposed for large scales; these are observations, not theorems. Whether rounding breaks the symmetry of an identical start depends on implementation details of the floating-point arithmetic, which we observe but do not control.
 \end{itemize}
 
 \section{Conclusion}
 
-Identical networks trained on identical data differ because their initial weights differ, and the initial weights matter in two ways. If they are identical across hidden units, a symmetry that gradient descent preserves forever (in exact arithmetic) reduces the network to one hidden unit, which cannot solve XOR. If they are random, the symmetry is broken, but the chance that gradient descent finds a good solution still depends on the width of the network and the scale of the initial weights. In our experiments, five hidden units and a moderate initial scale made the outcome reliable.
+Identical networks trained on identical data differ because their initial weights differ, and the initial weights matter in two ways. If they are identical across hidden units, a symmetry that gradient descent preserves forever (in exact arithmetic) reduces the network to one hidden unit, which cannot solve XOR. The symmetric configuration is a saddle, so any asymmetry eventually grows, but at a rate set by the curvature matrix $M_t$. A perturbation of size $10^{-8}$ needs over 5000 steps, and rounding error alone can need tens of thousands. If they are random, the symmetry is broken, but the chance that gradient descent finds a good solution still depends on the width of the network and the scale of the initial weights. In our experiments, five hidden units and a moderate initial scale made the outcome reliable.
 
 %------------------------------------------------------------------
 \newpage
@@ -353,12 +537,16 @@ All commands are run from the repository root with Python 3.10 or newer; depende
 python -m venv .venv
 source .venv/bin/activate
 make install
-make test        # 54 tests
+make test        # 63 tests
 make gradcheck   # Figure 1
 make baseline    # Figure 2, Table 1
-make symmetry    # Figure 3, Tables 2 and 4
-make seeds       # Figures 4-5, Table 3 (about 2 min)
-make sweeps      # Figure 6, Tables 5-6 (about 5 min)
+make symmetry    # Figure 3, Tables 2 and 5
+make linear      # Figure 4 (about 20 s)
+make seeds       # Figures 5-6, Tables 3-4 (about 4 min)
+make sweeps      # Figure 7, Tables 6-7 (about 5 min)
+# 40,000-step identical-init sweep of Section 7.4 (about 4 min):
+PYTHONPATH=. python experiments/04_seed_sweep.py --inits identical \
+    --steps 40000 --workers 4 --table results/tables/identical_40k.csv
 \end{verbatim}
 {\sloppy \texttt{make all} runs the tests and then all experiments. \\ Per-run results are written to \texttt{results/tables/seed\_sweep.csv} and \texttt{results/tables/param\_sweeps.csv}. Every experiment uses explicit seeds, so repeated runs give identical output. \\ \\ As stated in the introduction, all the code as well as this paper, will be in the GitHub repository at \href{https://github.com/YashShah138/math4377-final-project}{https://github.com/YashShah138/math4377-final-project}.}
 
@@ -428,6 +616,7 @@ make sweeps      # Figure 6, Tables 5-6 (about 5 min)
 
 \newpage
 \section{Additional calculations}
+\label{app:calc}
 
 \paragraph{Numerically stable loss.}
 Using $\log\sigma(z)=-\log(1+e^{-z})$, $\log(1-\sigma(z))=-\log(1+e^{z})$ and $\log(1+e^{-z})=\log(1+e^{z})-z$,

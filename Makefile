@@ -1,7 +1,7 @@
 PYTHON ?= python3
 SEED   ?= 0
 
-.PHONY: all install test gradcheck baseline symmetry seeds sweeps report clean help
+.PHONY: all install test gradcheck baseline symmetry seeds sweeps linear report clean help
 
 help:
 	@echo "Targets:"
@@ -12,6 +12,7 @@ help:
 	@echo "  symmetry   experiment 03: identical vs random initialization"
 	@echo "  seeds      experiment 04: many seeds, random and identical init (~4 min)"
 	@echo "  sweeps     experiment 05: init scale, width, learning rate"
+	@echo "  linear     experiment 06: linearized symmetry breaking vs escape times"
 	@echo "  all        run every experiment and regenerate results/"
 	@echo "  report     build report/main.pdf"
 	@echo "  clean      remove generated results and caches"
@@ -40,7 +41,10 @@ seeds: | results/figures results/tables
 sweeps: | results/figures results/tables
 	PYTHONPATH=. $(PYTHON) experiments/05_param_sweeps.py
 
-all: test gradcheck baseline symmetry seeds sweeps
+linear: | results/figures
+	PYTHONPATH=. $(PYTHON) experiments/06_linearization.py --seed $(SEED)
+
+all: test gradcheck baseline symmetry seeds sweeps linear
 
 report:
 	cd report && latexmk -pdf -interaction=nonstopmode main.tex

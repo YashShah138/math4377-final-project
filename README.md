@@ -10,16 +10,16 @@ This project studies a one-hidden-layer neural network trained by deterministic 
 
 1. derives the network's gradients by hand and verifies them against finite differences,
 2. explains why a linear model cannot solve XOR while a network with a hidden layer can, and compares the network with logistic regression,
-3. proves that identical initial weights keep all hidden units identical for the whole of training, and checks this numerically,
+3. proves that identical initial weights keep all hidden units identical for the whole of training (a consequence of permutation symmetry), derives how a symmetric network trains, and shows that the symmetric configuration is a saddle whose linearization predicts how fast a small asymmetry grows; all of this is checked numerically,
 4. measures how much the random initialization alone changes the outcome, as a function of width, initialization scale, and learning rate.
 
 Because the data and the optimizer are fully deterministic, the initial weights are the only source of randomness in any run.
 
 ### Main findings
 
-- **Identical initialization wastes the hidden layer.** Identical hidden units stay identical under gradient descent (proved by induction), so the network acts as one hidden unit with a straight decision boundary. It stalls at training loss 0.52 and 71.5% test accuracy, below the 75% ceiling for a line.
+- **Identical initialization wastes the hidden layer.** Identical hidden units stay identical under gradient descent (proved by induction, and more generally from permutation symmetry), so the network acts as one hidden unit with a straight decision boundary. Over 200 seeds per width, identical initialization solves 0 of 800 runs within 5000 steps and never exceeds 74% test accuracy. Most runs stall on the one-unit plateau at loss about 0.52 (seed 0: 71.5% test accuracy); the rest are still at the starting loss $\ln 2$ after 5000 steps.
 - **A network solves XOR; a linear model cannot.** With random initialization a five-unit network reaches 97.5% test accuracy (the best achievable is about 98.8%). Logistic regression stays at chance (48.5%) and at the guessing loss $\ln 2$.
-- **Tiny perturbations break the symmetry, slowly.** The plateau lasts about 300 steps when the identical start is perturbed by $\varepsilon = 10^{-1}$ and over 11,000 steps at $\varepsilon = 10^{-12}$. Floating-point rounding acts as such a perturbation, so the symmetry proof is exact only in exact arithmetic.
+- **Tiny perturbations break the symmetry, slowly, and the linear theory predicts how slowly.** The plateau lasts about 300 steps when the identical start is perturbed by $\varepsilon = 10^{-1}$ and over 11,000 steps at $\varepsilon = 10^{-12}$. The symmetric configuration is a saddle, and linearizing about it predicts the escape step to within 11% for every $\varepsilon$ from $10^{-3}$ to $10^{-11}$. Floating-point rounding can act as such a perturbation. At $k = 5$ it breaks the symmetry in 82 of 200 identical runs within 40,000 steps (31 solve XOR), while at $k = 2, 3, 10$ the units stay bitwise identical.
 - **Width makes the outcome reliable.** Over 200 seeds per width, 60.5% of two-unit networks solve the task, 94.5% of three-unit networks, and 100% of five- and ten-unit networks.
 - **Initialization scale trades speed for reliability.** Larger initial weights shorten the plateau but lower the success rate (for $k = 3$: 100% of seeds at scale $\le 0.3$, 55% at scale 5).
 
@@ -48,11 +48,11 @@ make install                       # or: pip install -r requirements.txt
 # 3. Run the tests (takes a few seconds). Do this before anything else.
 make test
 
-# 4. Run every experiment, in order (roughly 8 to 10 minutes in total)
+# 4. Run every experiment, in order (roughly 10 to 12 minutes in total)
 make all
 ```
 
-`make all` runs the tests first, then the five experiments in order. To run one experiment at a time, use the commands in [Stages of development](#stages-of-development-and-how-to-run-them). `make help` lists every target.
+`make all` runs the tests first, then the six experiments in order. To run one experiment at a time, use the commands in [Stages of development](#stages-of-development-and-how-to-run-them). `make help` lists every target.
 
 ## Repository layout
 
@@ -71,6 +71,7 @@ math4377-final-project/
 │   ├── train.py                  full-batch gradient descent loop
 │   ├── baseline.py               logistic regression
 │   ├── inits.py                  random, identical, near-symmetric inits; symmetry gap
+│   ├── linearize.py              linearized symmetry breaking: instability matrix M
 │   └── sweeps.py                 run many seeds / settings, CSV output, Wilson intervals
 ├── tests/                        automated correctness checks
 │   ├── test_data.py
@@ -78,13 +79,15 @@ math4377-final-project/
 │   ├── test_gradcheck.py
 │   ├── test_train.py
 │   ├── test_symmetry.py
+│   ├── test_linearize.py
 │   └── test_sweeps.py
 ├── experiments/                  one script per question
 │   ├── 01_gradient_check.py
 │   ├── 02_baseline.py
 │   ├── 03_symmetry.py
 │   ├── 04_seed_sweep.py
-│   └── 05_param_sweeps.py
+│   ├── 05_param_sweeps.py
+│   └── 06_linearization.py
 └── results/                      generated by the experiments
     ├── figures/
     └── tables/
@@ -172,7 +175,27 @@ The argument extends to the full dataset because the loss is a sum of per-exampl
 
 **Consequence.** With $k$ identical units, the network computes $z = \left(\sum_i v_i\right) \tanh(r^\top x + c) + b_2$, which is one effective hidden unit.
 
-**Floating-point caveat.** The proof is exact in real arithmetic. In floating point, rounding error acts as a perturbation of size about $10^{-16}$. The symmetric point is unstable, so that perturbation grows, slowly (see [Stage 4](#stage-4-symmetry-experiment)).
+**Floating-point caveat.** The proof is exact in real arithmetic. In floating point, rounding error can act as a perturbation of size about $10^{-16}$. The symmetric point is unstable (3.3 below), so such a perturbation grows, slowly (see [Stage 4](#stage-4-symmetry-experiment)). Whether the units round differently at all depends on how NumPy orders the arithmetic for each unit: in our runs this happens for $k = 5$ but not for $k \in \{2, 3, 10\}$.
+
+### 3.1 The general reason: permutation symmetry
+
+Let a permutation matrix $P$ reorder the hidden units, $P\theta = (PW_1, Pb_1, Pw_2, b_2)$. The logit is unchanged, $z(P\theta) = (Pw_2)^\top P h + b_2 = z(\theta)$, so $\ell(P\theta) = \ell(\theta)$. Differentiating gives $\nabla \ell(P\theta) = P\, \nabla \ell(\theta)$, so one gradient step $\Phi(\theta) = \theta - \eta \nabla\ell(\theta)$ commutes with $P$. If $P\theta_t = \theta_t$, then $P\theta_{t+1} = \Phi(P\theta_t) = \theta_{t+1}$.
+
+Consequences: any symmetry of the start is kept forever. All units equal gives the theorem above, and **any two units that start equal stay equal**, whatever the other units do (tested in `tests/test_linearize.py`).
+
+### 3.2 How a symmetric network trains
+
+With shared parameters $(r, c, v, b_2)$ and $u = kv$, gradient descent with step $\eta$ on the $k$-unit network is exactly gradient descent on the one-unit network $z = u \tanh(r^\top x + c) + b_2$, with step $\eta / k$ on $(r, c)$, step $\eta k$ on $u$, and step $\eta$ on $b_2$. The reason is that each unit's first-layer gradient carries a factor $v = u/k$, while the output-weight gradient is the same as for $u$. So the width does not change what a symmetric network can represent, but it does change how it trains. This is why identical-init outcomes after a fixed number of steps depend on $k$.
+
+### 3.3 Linearized symmetry breaking
+
+Collect unit $i$'s parameters as $\phi_i = (r_i, c_i, v_i) \in \mathbb{R}^4$ and write its contribution to the logit as $\psi(\phi; x) = v \tanh(r^\top x + c)$. Perturb a symmetric point: $\phi_i = \phi + d_i$ with $\sum_i d_i = 0$. To first order the logits do not change, because the deviations cancel in the sum. One gradient step then maps
+
+$$
+d_i \;\mapsto\; (I - \eta M)\, d_i, \qquad M = \frac{1}{n} \sum_j (p_j - y_j)\, \nabla^2_\phi \psi(\phi; x_j),
+$$
+
+while the mean follows the symmetric trajectory. The $(v, v)$ entry of $\nabla^2_\phi \psi$ is $0$, because $\psi$ is linear in $v$. A symmetric matrix with a zero diagonal entry and a nonzero entry elsewhere in that row is indefinite, so $M$ has a negative eigenvalue whenever the symmetric network's hidden-layer gradient is nonzero. **The symmetric point is a saddle while the hidden layer is still learning.** A perturbation of size $\varepsilon$ grows as $\varepsilon A(t)$, with $A(t) = \|(I - \eta M_{t-1}) \cdots (I - \eta M_0)\, \xi\|$, and the units separate once $\varepsilon A(t) \approx 1$. If $M$ were constant with smallest eigenvalue $-\mu$, the escape time would be $\log(1/\varepsilon) / \log(1 + \eta\mu)$. `src/linearize.py` computes $M$, and experiment 06 checks the prediction.
 
 ### 4. Why a linear model cannot solve XOR
 
@@ -306,6 +329,14 @@ make baseline    # writes results/figures/baseline.png
 make symmetry    # about 25 seconds; writes results/figures/symmetry.png
 ```
 
+### Stage 4b: Linearized symmetry breaking
+
+`src/linearize.py` computes the matrix $M$ of 3.3 for a symmetric network. Experiment 06 follows the identical-init trajectory of Stage 4 ($k = 5$, seed 0), computes $M_t$ at every step, and propagates a perturbation through $d \mapsto (I - \eta M_t) d$. This gives the amplification $A(t)$. It then compares the predicted gap $\varepsilon A(t)$ and the predicted escape step ($\varepsilon A(t) = 1$) with the actual near-symmetric runs.
+
+```bash
+make linear      # about 20 seconds; writes results/figures/linearization.png
+```
+
 ### Stage 5: Variability across initializations
 
 `src/sweeps.py` trains many networks that differ only in their random seed. Experiment 04 does this twice over the same seeds and settings: once with random initialization and once with identical initialization (`--inits random identical`, the default), where the seed only picks the shared starting row $r$ and output weight $v$. A run counts as **solved** when its final *training* loss is below 0.3, so the test set plays no part in the definition. Success rates come with 95% Wilson confidence intervals (5.8).
@@ -322,7 +353,14 @@ PYTHONPATH=. python experiments/04_seed_sweep.py --seeds 200 --workers 2
 PYTHONPATH=. python experiments/05_param_sweeps.py --seeds 100 --workers 2
 ```
 
-For a quick trial, add `--seeds 20`.
+For a quick trial, add `--seeds 20`. The 40,000-step identical-init sweep quoted in the results (and in Section 7.4 of the report) is
+
+```bash
+PYTHONPATH=. python experiments/04_seed_sweep.py --inits identical --steps 40000 --workers 4 \
+    --table results/tables/identical_40k.csv
+```
+
+(about 4 minutes on four cores; with only one init it writes the table and prints the summary, but draws no figures).
 
 | Experiment | Writes |
 |---|---|
@@ -336,16 +374,17 @@ Both scripts also print a summary table to the terminal.
 | Command | What it does | Approx. time |
 |---|---|---|
 | `make install` | Installs dependencies | |
-| `make test` | Runs all 57 tests | seconds |
+| `make test` | Runs all 63 tests | seconds |
 | `make gradcheck` | Experiment 01 | seconds |
 | `make baseline` | Experiment 02 | seconds |
 | `make symmetry` | Experiment 03 | 25 s |
 | `make seeds` | Experiment 04 | about 4 min |
 | `make sweeps` | Experiment 05 | about 5 min |
+| `make linear` | Experiment 06 | about 20 s |
 | `make all` | Tests, then experiments 01 to 05 | about 10 to 12 min |
 | `make clean` | Deletes generated figures, tables, and caches | |
 
-Change the seed for experiments 01 to 03 with `make symmetry SEED=3`.
+Change the seed for experiments 01 to 03 and 06 with `make symmetry SEED=3`.
 
 ## Results
 
@@ -379,7 +418,7 @@ $k = 5$, learning rate 0.5, 20000 steps (`symmetry.png`):
 
 "Leaving the plateau" means training loss falls below 0.3.
 
-- Identical initialization stalls at loss 0.52 and about 71% accuracy, the ceiling for a straight-line boundary (5.4), as the proof predicts.
+- Identical initialization (seed 0) first sits at the starting loss $\ln 2$ for about 5000 steps, then stalls at loss 0.52 and about 71% accuracy, below the ceiling for a straight-line boundary (5.4), as the proof predicts.
 - The smaller the perturbation $\epsilon$, the longer the plateau:
   | $\epsilon$ | $10^{-1}$ | $10^{-2}$ | $10^{-3}$ | $10^{-4}$ | $10^{-5}$ | $10^{-6}$ | $10^{-7}$ | $10^{-8}$ | $10^{-9}$ | $10^{-10}$ | $10^{-11}$ | $10^{-12}$ |
   |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -387,9 +426,25 @@ $k = 5$, learning rate 0.5, 20000 steps (`symmetry.png`):
 - Even exactly identical initialization drifts: the gap between units grows from about $10^{-16}$ to $3.6 \times 10^{-4}$ over 20,000 steps, because rounding error is itself a perturbation. In some other runs (for example $k = 7$, seed 0, run for 40,000 steps) the identical network eventually escaped from rounding noise alone.
 - Every run that escapes ends with large gaps between units (the units specialize) and test accuracy at the level of the random start.
 
+### Linearized symmetry breaking (Stage 4b)
+
+Same trajectory as Stage 4 ($k = 5$, seed 0, learning rate 0.5, 20,000 steps; `linearization.png`):
+
+- $\lambda_{\min}(M_t)$ is negative at **every** step, so the symmetric point is always a saddle. Its size peaks at $2.7 \times 10^{-2}$ (step 5251) when the symmetric network drops from $\ln 2$ to 0.52, and fades to $3 \times 10^{-4}$ on the plateau.
+- For $\varepsilon = 10^{-8}$ the predicted and actual gaps agree to 3 to 4 significant digits for 4500 steps, while the gap grows by a factor of $2 \times 10^4$.
+- Predicted vs observed escape step:
+
+  | $\varepsilon$ | $10^{-1}$ | $10^{-2}$ | $10^{-3}$ | $10^{-4}$ | $10^{-5}$ | $10^{-6}$ | $10^{-7}$ | $10^{-8}$ | $10^{-9}$ | $10^{-10}$ | $10^{-11}$ | $10^{-12}$ |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | observed | 316 | 1,179 | 3,226 | 3,996 | 4,598 | 5,050 | 5,262 | 5,430 | 5,635 | 6,054 | 7,318 | 11,527 |
+  | predicted | 1,479 | 2,709 | 3,572 | 4,199 | 4,673 | 4,983 | 5,178 | 5,352 | 5,569 | 5,964 | 6,933 | 9,561 |
+
+  Within 6% from $10^{-4}$ to $10^{-11}$ and 11% at $10^{-3}$. The theory fails for large $\varepsilon$, where the start is not close to symmetric.
+- The identical run's final gap ($3.6 \times 10^{-4}$) corresponds to an initial perturbation of $2 \times 10^{-17}$, i.e. one rounding error.
+
 ### Variability across initializations (Stage 5)
 
-**Width.** 200 seeds per width, scale $\tau = 0.5$, learning rate 0.5, 5000 steps (`seed_sweep.png`, `boundaries.png`):
+**Width.** 200 seeds per width, scale $\tau = 0.5$, learning rate 0.5, 5000 steps (`seed_sweep.png`, `boundaries.png`; the report uses `identical_vs_random.png`):
 
 | $k$ | solved | 95% CI | mean test acc | min test acc | mean test acc (solved only) |
 |---|---|---|---|---|---|
@@ -411,8 +466,20 @@ $k = 5$, learning rate 0.5, 20000 steps (`symmetry.png`):
 | 10 | 0.0% | [0.0%, 1.9%] | 0.648 | 0.465 | 0.740 | 0.582 | 0 |
 
 - No identical run solves XOR at any width (0 of 800), and no test accuracy exceeds 0.740, the straight-line ceiling (5.4). Random initialization solves 60.5% to 100% of the same seeds.
-- The losses fall into two groups. Most runs sit on the one-unit plateau near 0.52 with test accuracy 0.70 to 0.74 (195, 180, 143, 128 runs for $k = 2, 3, 5, 10$). The rest have not yet left the starting saddle near $\ln 2 \approx 0.693$ after 5000 steps and score about 0.47 to 0.62 (5, 18, 47, 67 runs at loss above 0.65). This second group grows with width, which is why the mean loss rises with $k$.
+- The losses fall into two groups. Most runs sit on the one-unit plateau near 0.52 with test accuracy 0.70 to 0.74 (195, 180, 143, 128 runs for $k = 2, 3, 5, 10$). The rest have not yet left the starting saddle near $\ln 2 \approx 0.693$ after 5000 steps and score about 0.465 to 0.62 (5, 18, 47, 67 runs at loss above 0.65). This second group grows with width, which is why the mean loss rises with $k$. The width matters only through the training dynamics (3.2), because the function a symmetric network computes does not depend on $k$.
 - In 4 runs, all at $k = 5$, rounding noise pulled the units measurably apart (final gap above $10^{-6}$): seeds 17, 94, 133, 159, with gaps from $2.2 \times 10^{-6}$ to $9.1 \times 10^{-2}$. None of them solved the task: final losses 0.508 to 0.692.
+
+**Identical init, continued to 40,000 steps.** Same 800 runs:
+
+| $k$ | solved | 95% CI | still near $\ln 2$ | gap $> 10^{-6}$ | max test acc |
+|---|---|---|---|---|---|
+| 2 | 0/200 | [0.0%, 1.9%] | 0 | 0 | 0.740 |
+| 3 | 0/200 | [0.0%, 1.9%] | 0 | 0 | 0.740 |
+| 5 | 31/200 | [11.1%, 21.2%] | 0 | 82 | 0.960 |
+| 10 | 0/200 | [0.0%, 1.9%] | 26 | 0 | 0.740 |
+
+- For $k = 2, 3, 10$ the gap is exactly 0 in every run: the units round identically, so the symmetry holds to the last bit.
+- For $k = 5$ the units round differently and the saddle amplifies the difference. The 31 solved runs all end at training loss 0.170 and test accuracy 0.955 to 0.960, worse than random init at $k = 5$ (mean loss 0.018, mean accuracy 0.974).
 
 **Initialization scale.** 100 seeds per setting, learning rate 0.5, 5000 steps (`param_sweeps.png`). "Median steps" is over solved runs.
 
