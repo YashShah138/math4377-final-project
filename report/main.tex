@@ -227,7 +227,7 @@ By Taylor's theorem, $z_j=\sum_i\psi(\phi+d_i;x_j)+b_2=k\psi(\phi;x_j)+\nabla_\p
 where $\gamma$ is the per-unit gradient of the symmetric network. Averaging over $i$ removes $Md_i$, so the mean $\phi$ takes the symmetric step $\phi^+=\phi-\eta\gamma$, and the deviation takes the step $d_i^+=d_i-\eta Md_i$. The same holds for $b_2$, whose gradient $\frac1n\sum_j(p_j-y_j)$ is unchanged at first order.
 \end{proof}
 
-Since $\eta>0$, a deviation along an eigenvector of $M$ with eigenvalue $\lambda<0$ is multiplied by $1+\eta|\lambda|>1$ at each step, so the symmetric point is linearly unstable exactly when $M$ has a negative eigenvalue (for $\eta\lambda_{\max}<2$, which holds throughout our runs). There is no first-order (Gauss--Newton) term in $M$, because the output does not feel the deviations at first order. Only the curvature of the individual units, weighted by the residuals, drives the separation. The structure of \eqref{eq:psihess} decides the sign.
+Since $\eta>0$, a deviation along an eigenvector of $M$ with eigenvalue $\lambda<0$ is multiplied by $1+\eta|\lambda|>1$ at each step, so the symmetric point is linearly unstable exactly when $M$ has a negative eigenvalue (for $\eta\lambda_{\max}<2$, which holds throughout the runs). There is no first-order (Gauss--Newton) term in $M$, because the output does not feel the deviations at first order. Only the curvature of the individual units, weighted by the residuals, drives the separation. The structure of \eqref{eq:psihess} decides the sign.
 
 \begin{lemma}[The symmetric point is a saddle]
 \label{lem:saddle}
@@ -333,7 +333,7 @@ The truncation error is therefore $O(\epsilon^2)$. Each evaluation of $f$ carrie
   \label{fig:gradcheck}
 \end{figure}
 
-Figure~\ref{fig:gradcheck} shows the expected U-shape, with slope 2 on the right and a minimum near $\epsilon=10^{-5}$. At $\epsilon=10^{-5}$ the relative error of the full gradient is $7.25\times10^{-11}$, with per-block errors of $8.3\times10^{-11}$ ($W_1$), $6.4\times10^{-11}$ ($b_1$), $1.1\times10^{-10}$ ($w_2$) and $2.2\times10^{-11}$ ($b_2$). To confirm that the check can fail, our test suite also breaks the gradients on purpose, by scaling one block by $1.1$ and by dropping the factor $1-h^2$ in \eqref{eq:delta}, and verifies that both errors are detected.
+Figure~\ref{fig:gradcheck} shows the expected U-shape, with slope 2 on the right and a minimum near $\epsilon=10^{-5}$. At $\epsilon=10^{-5}$ the relative error of the full gradient is $7.25\times10^{-11}$, with per-block errors of $8.3\times10^{-11}$ ($W_1$), $6.4\times10^{-11}$ ($b_1$), $1.1\times10^{-10}$ ($w_2$) and $2.2\times10^{-11}$ ($b_2$). To confirm that the check can fail, the test suite also breaks the gradients on purpose, by scaling one block by $1.1$ and by dropping the factor $1-h^2$ in \eqref{eq:delta}, and verifies that both errors are detected.
 
 %------------------------------------------------------------------
 \section{Results}
@@ -514,7 +514,7 @@ The results answer the central question at three levels. At the extreme, identic
 
 \section{Conclusion}
 
-Identical networks trained on identical data differ because their initial weights differ, and the initial weights matter in two ways. If they are identical across hidden units, a symmetry that gradient descent preserves forever (in exact arithmetic) reduces the network to one hidden unit, which cannot solve XOR. The symmetric configuration is a saddle, so any asymmetry eventually grows, but at a rate set by the curvature matrix $M_t$. A perturbation of size $10^{-8}$ needs over 5000 steps, and rounding error alone can need tens of thousands. If they are random, the symmetry is broken, but the chance that gradient descent finds a good solution still depends on the width of the network and the scale of the initial weights. In our experiments, five hidden units and a moderate initial scale made the outcome reliable.
+Identical networks trained on identical data differ because their initial weights differ, and the initial weights matter in two ways. If they are identical across hidden units, a symmetry that gradient descent preserves forever (in exact arithmetic) reduces the network to one hidden unit, which cannot solve XOR. The symmetric configuration is a saddle, so any asymmetry eventually grows, but at a rate set by the curvature matrix $M_t$. A perturbation of size $10^{-8}$ needs over 5000 steps, and rounding error alone can need tens of thousands. If they are random, the symmetry is broken, but the chance that gradient descent finds a good solution still depends on the width of the network and the scale of the initial weights. In the experiments, five hidden units and a moderate initial scale made the outcome reliable.
 
 %------------------------------------------------------------------
 \newpage
